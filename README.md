@@ -1,6 +1,6 @@
 # FiscalFlow: The Secret Life of a Dollar
 
-An interactive narrative in development about U.S. federal receipts, spending, and deficits. The revenue chapter includes an interactive annual receipts chart; the remaining visualization and interaction areas are marked as future work.
+An interactive narrative in development about U.S. federal receipts, spending, and deficits. The revenue chart and spending prediction-and-reveal chapter are interactive; remaining visualization and interaction areas are marked as future work.
 
 ## Run locally
 
@@ -10,9 +10,11 @@ Serve the repository root with any static HTTP server, then open the local addre
 
 - `index.html`: narrative content, landmarks, and visualization containers.
 - `css/style.css`: shared design tokens, responsive layouts, and reduced-motion styles.
-- `js/main.js` and `js/revenue.js`: frontend entry point and the revenue chart module.
+- `js/script.js` and `js/revenue.js`: frontend entry point and the revenue chart module.
+- `js/prediction.js`, `js/spending-data.js`, and `js/prediction-state.js`: prediction interaction, validated FY2026 spending data, and shared in-memory prediction state. Later chapters can use `getPredictions()` and `onPredictionsChange()` from the state module; state lasts for the page session and is not stored or sent elsewhere.
 - `data/MTS_fiscal_data.csv`: original Treasury Table 9 snapshot.
 - `scripts/validate-data.js` and `scripts/EDA.js`: validation and exploratory analysis; run with Node.
+- `scripts/test-spending.mjs`: checks spending reconciliation, invalid input data, and shared state (`node scripts/test-spending.mjs`).
 - `docs/FISCALFLOW_SPEC.md`, `docs/DATA_VALIDATION.md`, and `docs/EDA.md`: project plan, data checks, and exploratory findings.
 
 ## Data and methodology

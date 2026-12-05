@@ -1,6 +1,8 @@
 import { initRevenue } from './revenue.js';
+import { initPrediction } from './prediction.js';
 
 initRevenue();
+initPrediction();
 
 // Reveal editorial content as it enters view; content remains visible without JS.
 const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
