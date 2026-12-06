@@ -15,7 +15,7 @@ initHistory();
 // Reveal editorial content as it enters view; content remains visible without JS.
 const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
 if ('IntersectionObserver' in window && !motionPreference.matches) {
-  const targets = document.querySelectorAll('.opening-copy, .opening-note, .contents-inner, .chapter-heading, .story-step, .prediction-grid > *, .deficit-intro, .deficit-grid > *, .challenge-grid > *, .explore-grid > *, .method-grid > *, .wide-stage, .history .figure-note, .debt .figure-note');
+  const targets = document.querySelectorAll('.opening-copy, .opening-note, .contents-inner, .chapter-heading, .story-step, .prediction-grid > *, .deficit-intro, .deficit-grid > *, .challenge-grid > *, .explore-grid > *, .method-grid > *, .wide-stage, .history-step, .history .figure-note');
   const observer = new IntersectionObserver(entries => {
     entries.forEach(entry => {
       if (entry.isIntersecting) {

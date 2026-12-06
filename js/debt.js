@@ -1,192 +1,276 @@
-// Debt principal is the September 30 balance from the Schedules of Federal Debt.
-// The deficit is the Table 9 gap for that fiscal year. Monthly borrowings are not summed.
-const MILLION = 1e6;
+// Privately held Treasury ownership, Treasury Bulletin OFS-2, end of June 2026.
+// The nine groups sum to "Total Privately Held." They are not all of debt held by the public.
+const OWNERS = [
+  'Foreign And International',
+  'Other Investors',
+  'Mutual Funds',
+  'Depository Institutions',
+  'State And Local Governments',
+  'Insurance Companies',
+  'Pension Funds - Private',
+  'Pension Funds - State And Local Governments',
+  'U.S. Savings Bonds',
+];
+const SHORT = {
+  'Foreign And International': 'Foreign',
+  'Other Investors': 'Other investors',
+  'Mutual Funds': 'Mutual funds',
+  'Depository Institutions': 'Depository institutions',
+  'State And Local Governments': 'State & local',
+  'Insurance Companies': 'Insurers',
+  'Pension Funds - Private': 'Private pensions',
+  'Pension Funds - State And Local Governments': 'Public pensions',
+  'U.S. Savings Bonds': 'Savings bonds',
+};
+const COLOR = {
+  'Foreign And International': '#1c2d29',
+  'Other Investors': '#355e4c',
+  'Mutual Funds': '#2f6b52',
+  'Depository Institutions': '#4f8a6a',
+  'State And Local Governments': '#6e9a7c',
+  'Insurance Companies': '#8d7a55',
+  'Pension Funds - Private': '#5c6d64',
+  'Pension Funds - State And Local Governments': '#7d9484',
+  'U.S. Savings Bonds': '#b65b3e',
+};
 
-function prepareDeficits(rows) {
-  const years = new Map();
+function prepareOwners(rows) {
+  const end = '2026-06-30';
+  const amounts = new Map();
+  let total = null;
   for (const row of rows) {
-    if (!/^\d{4}-09-30$/.test(row['Record Date'])) continue;
-    const year = Number(row['Fiscal Year']);
-    if (year < 2017 || year > 2026) continue;
-    const code = row['Sequence Number Code'];
-    if (code !== '1.8' && code !== '2.20') continue;
-    if (!years.has(year)) years.set(year, new Map());
-    if (years.get(year).has(code)) throw new Error(`Duplicate total ${year} ${code}`);
-    if (row['Data Type Code'] !== 'T') throw new Error(`Unexpected total type ${code}`);
-    const raw = row['Current FYTD Receipt or Outlay Amount'];
-    const amount = Number(raw);
-    if (!Number.isFinite(amount) || amount <= 0) throw new Error(`Invalid total ${year} ${code}`);
-    years.get(year).set(code, amount);
+    if (row['End of Month'] !== end) continue;
+    const owner = row['Securities Owner'];
+    const raw = row['Securities Amount (in Billions)'];
+    if (owner === 'Total Privately Held') {
+      if (total != null) throw new Error('Duplicate privately held total');
+      total = Number(raw);
+      continue;
+    }
+    if (!OWNERS.includes(owner)) continue;
+    if (raw == null || raw === 'null' || raw === '' || !Number.isFinite(Number(raw)) || Number(raw) <= 0) throw new Error(`Missing ownership amount for ${owner}`);
+    if (amounts.has(owner)) throw new Error(`Duplicate owner ${owner}`);
+    amounts.set(owner, Number(raw));
   }
-  const deficits = new Map();
-  for (let year = 2017; year <= 2026; year++) {
-    const records = years.get(year);
-    if (!records?.has('1.8') || !records.has('2.20')) throw new Error(`Missing annual totals for ${year}`);
-    deficits.set(year, records.get('2.20') - records.get('1.8'));
-  }
-  return deficits;
+  if (amounts.size !== OWNERS.length || !Number.isFinite(total) || total <= 0) throw new Error('Incomplete ownership table for June 30, 2026');
+  const sum = [...amounts.values()].reduce((totalAmount, value) => totalAmount + value, 0);
+  if (Math.abs(sum - total) > 0.2) throw new Error(`Ownership groups do not reconcile to the privately held total (${sum} vs ${total})`);
+  return {
+    total,
+    groups: OWNERS.map(owner => ({ owner, amount: amounts.get(owner) })).sort((a, b) => b.amount - a.amount),
+  };
 }
 
-function prepareBalances(rows) {
-  const balances = new Map();
-  for (const row of rows) {
-    const match = /^Balance as of September 30, (\d{4})$/.exec(row['Security Class 1 Description']);
-    if (!match) continue;
-    const year = Number(match[1]);
-    if (year < 2017 || year > 2026) continue;
-    const holder = row['Debt Holder Type'];
-    const key = holder === 'Held by the Public' ? 'public' : holder === 'Intragovernmental Debt Holdings' ? 'intra' : null;
-    if (!key) continue;
-    if (row['Record Date'] !== `${year}-10-31`) throw new Error(`Unexpected debt record date for FY${year}`);
-    const raw = row['Principal Amount in Millions'];
-    const amount = Number(raw) * MILLION;
-    if (!Number.isFinite(amount) || raw === 'null' || amount <= 0) throw new Error(`Invalid debt principal for FY${year}`);
-    if (!balances.has(year)) balances.set(year, {});
-    if (balances.get(year)[key] != null) throw new Error(`Duplicate debt principal for FY${year}`);
-    balances.get(year)[key] = amount;
-  }
-  for (let year = 2017; year <= 2026; year++) {
-    const item = balances.get(year);
-    if (!item?.public || !item?.intra) throw new Error(`Missing debt principal for FY${year}`);
-  }
-  return balances;
+function publicPrincipal(rows) {
+  const row = rows.find(item => item['Record Date'] === '2026-07-31' && item['Debt Holder Type'] === 'Held by the Public' && item['Security Class 1 Description'] === 'Balance as of June 30, 2026');
+  const millions = Number(row?.['Principal Amount in Millions']);
+  if (!Number.isFinite(millions) || millions <= 0) throw new Error('Missing June 30, 2026 debt held by the public');
+  return millions / 1000;
 }
 
-const money = value => `${value < 0 ? '−' : ''}$${(Math.abs(value) / 1e12).toFixed(2)}T`;
+const money = billions => `$${(billions / 1000).toFixed(2)}T`;
 
 export async function initDebt() {
-  const stage = document.querySelector('#debt .visual-stage');
+  const section = document.querySelector('#debt');
+  const stage = section?.querySelector('.debt-stage');
   if (!stage) return;
-  stage.classList.add('debt-stage');
-  stage.setAttribute('aria-label', 'Annual deficit beside the change in principal debt held by the public, fiscal years 2018 to 2026');
-  stage.innerHTML = '<p class="debt-message" role="status">Loading Treasury debt data…</p>';
+  stage.innerHTML = '<p class="debt-message" role="status">Loading Treasury ownership data…</p>';
   try {
     const d3 = await import('https://cdn.jsdelivr.net/npm/d3@7.9.0/+esm');
-    const [receipts, debt] = await Promise.all([
-      d3.csv('data/MTS_fiscal_data.csv'),
+    const [ownershipRows, debtRows] = await Promise.all([
+      d3.csv('data/TB_OFS2EstimatedOwnershipUSTreasurySecurities_20220101_20261231.csv'),
       d3.csv('data/SFD_SchedFedDebtMo_20161201_20261130.csv'),
     ]);
-    const deficits = prepareDeficits(receipts);
-    const balances = prepareBalances(debt);
-    const series = [];
-    for (let year = 2018; year <= 2026; year++) {
-      series.push({
-        year,
-        deficit: deficits.get(year),
-        debtChange: balances.get(year).public - balances.get(year - 1).public,
+    const ownership = prepareOwners(ownershipRows);
+    const heldByPublic = publicPrincipal(debtRows);
+    section.querySelectorAll('[data-fill]').forEach(slot => {
+      const key = slot.dataset.fill;
+      slot.textContent = key === 'total' ? money(ownership.total) : key === 'public' ? money(heldByPublic) : money(ownership.groups.find(group => group.owner === key).amount);
+    });
+
+    const hubR = 40;
+    const radius = d3.scaleSqrt().domain([0, d3.max(ownership.groups, group => group.amount)]).range([15, 38]);
+    let orbit = 132;
+    let placed = [];
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      placed = ownership.groups.map((group, index) => {
+        const angle = -Math.PI / 2 + (index * 2 * Math.PI) / ownership.groups.length;
+        const r = radius(group.amount);
+        return { ...group, angle, r, x: Math.cos(angle) * orbit, y: Math.sin(angle) * orbit, color: COLOR[group.owner] };
       });
+      const crowded = placed.some((group, index) => {
+        const next = placed[(index + 1) % placed.length];
+        return Math.hypot(group.x - next.x, group.y - next.y) < group.r + next.r + 36 || Math.hypot(group.x, group.y) < group.r + hubR + 40;
+      });
+      if (!crowded) break;
+      orbit += 18;
     }
-    const wedge = item => item.debtChange - item.deficit;
-    const roseMore = series.reduce((best, item) => wedge(item) > wedge(best) ? item : best);
-    const roseLess = series.reduce((best, item) => wedge(item) < wedge(best) ? item : best);
-    const rise = balances.get(2026).public - balances.get(2017).public;
-    const deficitSum = d3.sum(series, item => item.deficit);
-    const publicStock = balances.get(2026).public;
-    const intraStock = balances.get(2026).intra;
+    const pad = 48;
+    let minX = -hubR;
+    let maxX = hubR;
+    let minY = -hubR;
+    let maxY = hubR;
+    for (const group of placed) {
+      minX = Math.min(minX, group.x - group.r);
+      maxX = Math.max(maxX, group.x + group.r);
+      minY = Math.min(minY, group.y - group.r);
+      maxY = Math.max(maxY, group.y + group.r);
+      const label = Math.max(SHORT[group.owner].length, money(group.amount).length);
+      const textW = label * 7.6;
+      const anchorX = group.x + Math.cos(group.angle) * (group.r + 12);
+      const anchorY = group.y + Math.sin(group.angle) * (group.r + 12);
+      const nameDy = group.y > 20 ? 14 : -6;
+      const left = group.x > 40 ? anchorX : group.x < -40 ? anchorX - textW : anchorX - textW / 2;
+      const right = group.x > 40 ? anchorX + textW : group.x < -40 ? anchorX : anchorX + textW / 2;
+      minX = Math.min(minX, left);
+      maxX = Math.max(maxX, right);
+      minY = Math.min(minY, anchorY + nameDy - 16);
+      maxY = Math.max(maxY, anchorY + nameDy + 24);
+    }
+    const viewX = minX - pad;
+    const viewY = minY - pad;
+    const viewW = maxX - minX + pad * 2;
+    const viewH = maxY - minY + pad * 2;
+    const frameW = 800;
+    const frameH = 470;
+    const fit = Math.min(frameW / viewW, frameH / viewH);
+    const offsetX = (frameW - viewW * fit) / 2;
+    const offsetY = (frameH - viewH * fit) / 2;
 
-    stage.innerHTML = `<div class="debt-header"><div><p class="debt-kicker">WHERE THE GAP SHOWS UP</p><h3>Debt held by the public</h3></div><p class="debt-index">VISUALIZATION 04</p></div>
-      <p class="debt-intro">Each year pairs the deficit with the change in principal held by the public. The debt amounts are September 30 balances.</p>
-      <div class="debt-legend" aria-hidden="true"><span><i class="is-deficit"></i>Deficit</span><span><i class="is-debt"></i>Change in debt held by the public</span></div>
-      <div class="debt-plot" tabindex="0" role="group" aria-describedby="debt-caption debt-readout"></div>
-      <p class="debt-caption" id="debt-caption"></p>
-      <p class="debt-readout" id="debt-readout" aria-live="polite"></p>
-      <div class="debt-stock"><p class="debt-kicker">PRINCIPAL OUTSTANDING, SEPTEMBER 30, 2026</p><div class="debt-stock-bar" aria-hidden="true"><span class="is-public"></span><span class="is-intra"></span></div><div class="debt-stock-key" aria-hidden="true"><span><i class="is-public"></i>Held by the public</span><span><i class="is-intra"></i>Intragovernmental holdings</span></div><p class="debt-stock-note"></p></div>
-      <table class="sr-only"><caption>Deficit and the change in principal debt held by the public, fiscal years 2018 to 2026. Debt principal is rounded to the nearest million in the source. Amounts are nominal.</caption><thead><tr><th scope="col">Fiscal year</th><th scope="col">Deficit</th><th scope="col">Change in principal held by the public</th></tr></thead><tbody></tbody></table>
-      <p class="debt-source">Table 9 fiscal-year-to-date totals and Schedules of Federal Debt principal · nominal dollars · <a href="https://fiscaldata.treasury.gov/datasets/monthly-treasury-statement/summary-of-receipts-by-source-and-outlays-by-function-of-the-u-s-government/">U.S. Treasury ↗</a></p>`;
-
+    stage.innerHTML = `<div class="debt-head"><p class="debt-kicker">JUNE 30, 2026</p><p class="debt-index"></p></div>
+      <p class="debt-focus" aria-live="polite"></p>
+      <div class="debt-share"><p class="debt-share-label"><span class="debt-share-name"></span><span class="debt-share-rest"></span></p><div class="debt-share-bar" role="img"></div></div>
+      <div class="debt-plot"></div>
+      <div class="debt-controls" aria-label="Ownership story controls"><button type="button" data-debt-prev>← Previous</button><span class="debt-position" aria-live="polite"></span><button type="button" data-debt-next>Next →</button></div>
+      <table class="sr-only"><caption>Estimated ownership of privately held Treasury securities, June 30, 2026. Amounts are shown in trillions of nominal dollars. Shares are of privately held securities, not of all debt held by the public.</caption><thead><tr><th scope="col">Group</th><th scope="col">Estimated holding</th><th scope="col">Share of privately held</th></tr></thead><tbody></tbody></table>
+      <p class="debt-source">June 30, 2026 ownership estimates · nominal dollars · <a href="https://fiscaldata.treasury.gov/datasets/treasury-bulletin/ofs-2-estimated-ownership-of-u-s-treasury-securities">U.S. Treasury ↗</a></p>`;
     const tableBody = stage.querySelector('tbody');
-    for (const item of series) {
+    for (const group of placed) {
       const row = document.createElement('tr');
       row.innerHTML = '<th scope="row"></th><td></td><td></td>';
       const cells = row.querySelectorAll('th, td');
-      cells[0].textContent = String(item.year);
-      cells[1].textContent = money(item.deficit);
-      cells[2].textContent = money(item.debtChange);
+      cells[0].textContent = SHORT[group.owner];
+      cells[1].textContent = money(group.amount);
+      cells[2].textContent = `${(group.amount / ownership.total * 100).toFixed(1)}%`;
       tableBody.append(row);
     }
-    stage.querySelector('.debt-caption').textContent = `From September 30, 2017 to September 30, 2026, principal held by the public rose by ${money(rise)}. The deficits from FY2018 through FY2026 add to ${money(deficitSum)}. In FY${roseMore.year}, debt held by the public rose by more than the deficit. In FY${roseLess.year}, the deficit was larger than the rise in debt.`;
-    stage.querySelector('.debt-stock-note').textContent = `On September 30, 2026, principal held by the public was ${money(publicStock)}. Intragovernmental principal was ${money(intraStock)}. Intragovernmental holdings are debt owed to government accounts, including trust funds.`;
-    const publicShare = 100 * publicStock / (publicStock + intraStock);
-    const publicBar = stage.querySelector('.debt-stock-bar .is-public');
-    const intraBar = stage.querySelector('.debt-stock-bar .is-intra');
-    publicBar.style.width = `${publicShare}%`;
-    publicBar.textContent = money(publicStock);
-    intraBar.textContent = money(intraStock);
-
-    const width = 720;
-    const height = 320;
-    const margin = { top: 28, right: 12, bottom: 32, left: 56 };
-    const innerWidth = width - margin.left - margin.right;
-    const innerHeight = height - margin.top - margin.bottom;
-    const x = d3.scaleBand().domain(series.map(item => item.year)).range([0, innerWidth]).padding(0.28);
-    const x1 = d3.scaleBand().domain(['deficit', 'debt']).range([0, x.bandwidth()]).padding(0.18);
-    const y = d3.scaleLinear().domain([0, d3.max(series, item => Math.max(item.deficit, item.debtChange))]).nice().range([innerHeight, 0]);
-    if (y.domain()[0] < 0) y.domain([0, y.domain()[1]]);
-    const plot = stage.querySelector('.debt-plot');
-    const svg = d3.select(plot).append('svg').attr('viewBox', `0 0 ${width} ${height}`).attr('role', 'img').attr('aria-hidden', 'true');
-    const chart = svg.append('g').attr('transform', `translate(${margin.left},${margin.top})`);
-    chart.append('g').attr('class', 'debt-axis y').call(d3.axisLeft(y).ticks(4).tickSize(-innerWidth).tickFormat(value => value === 0 ? '$0' : `$${Number((value / 1e12).toFixed(1))}T`)).call(group => group.select('.domain').remove());
-    chart.append('g').attr('class', 'debt-axis x').attr('transform', `translate(0,${innerHeight})`).call(d3.axisBottom(x).tickFormat(d3.format('d')));
-    chart.selectAll('.tick text').classed('is-marked', d => d === roseMore.year || d === roseLess.year);
-    const groups = chart.selectAll('g.debt-year').data(series).join('g').attr('class', 'debt-year').attr('transform', item => `translate(${x(item.year)},0)`);
-    groups.append('rect').attr('class', 'debt-bar is-deficit').attr('fill', '#e7a88a').attr('x', x1('deficit')).attr('width', x1.bandwidth())
-      .attr('y', item => y(item.deficit)).attr('height', item => y(0) - y(item.deficit));
-    groups.append('rect').attr('class', 'debt-bar is-debt').attr('fill', '#1c2d29').attr('x', x1('debt')).attr('width', x1.bandwidth())
-      .attr('y', item => y(Math.max(0, item.debtChange))).attr('height', item => Math.abs(y(item.debtChange) - y(0)));
-    for (const [item, label] of [[roseMore, 'Rose more'], [roseLess, 'Rose less']]) {
-      const center = x(item.year) + x.bandwidth() / 2;
-      const top = y(Math.max(item.deficit, item.debtChange));
-      chart.append('line').attr('class', 'debt-annotation-line')
-        .attr('x1',center).attr('x2',center).attr('y1',Math.max(12,top - 5)).attr('y2',top + 4);
-      chart.append('text').attr('class', 'debt-mark').attr('fill', '#7a3424').attr('text-anchor', 'middle')
-        .attr('x', center)
-        .attr('y', Math.max(10, top - 9))
-        .text(label);
+    const share = stage.querySelector('.debt-share');
+    const shareBar = share.querySelector('.debt-share-bar');
+    for (const group of placed) {
+      const segment = document.createElement('span');
+      segment.className = 'debt-share-seg';
+      segment.dataset.owner = group.owner;
+      segment.style.width = `${group.amount / ownership.total * 100}%`;
+      segment.style.background = group.color;
+      shareBar.append(segment);
     }
-    const readout = stage.querySelector('.debt-readout');
-    let hover = null;
-    let pinned = null;
-    function updateFocus() {
-      const shown = hover ?? pinned;
-      groups.classed('is-active', item => item.year === shown);
-      const item = series.find(entry => entry.year === shown);
-      readout.textContent = item
-        ? `FY${item.year}. Deficit ${money(item.deficit)}. Debt held by the public ${item.debtChange >= 0 ? 'rose' : 'fell'} ${money(Math.abs(item.debtChange))}.`
-        : 'Hover a year, or use the arrow keys. Escape clears the year.';
-    }
-    chart.selectAll('rect.debt-hit').data(series).join('rect')
-      .attr('class', 'debt-hit')
-      .attr('fill', 'transparent')
-      .attr('x', item => x(item.year))
-      .attr('width', x.bandwidth())
-      .attr('y', 0)
-      .attr('height', innerHeight)
-      .on('pointerenter', (event, item) => {
-        if (event.pointerType === 'touch') return;
-        hover = item.year;
-        updateFocus();
-      })
-      .on('click', (event, item) => {
-        pinned = pinned === item.year ? null : item.year;
-        hover = null;
-        updateFocus();
+    const focus = stage.querySelector('.debt-focus');
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const svg = d3.select(stage.querySelector('.debt-plot')).append('svg')
+      .attr('viewBox', `0 0 ${frameW} ${frameH}`)
+      .attr('role', 'img')
+      .attr('aria-hidden', 'true');
+    const frame = svg.append('g').attr('transform', `translate(${offsetX},${offsetY}) scale(${fit}) translate(${-viewX},${-viewY})`);
+    const world = frame.append('g').attr('class', 'debt-world');
+    world.selectAll('line').data(placed).join('line')
+      .attr('class', 'debt-link')
+      .attr('stroke', '#8ea194')
+      .attr('stroke-width', 1.5)
+      .attr('x1', group => Math.cos(group.angle) * hubR)
+      .attr('y1', group => Math.sin(group.angle) * hubR)
+      .attr('x2', group => group.x - Math.cos(group.angle) * group.r)
+      .attr('y2', group => group.y - Math.sin(group.angle) * group.r);
+    world.append('circle').attr('class', 'debt-hub').attr('r', hubR).attr('fill', '#1c2d29');
+    world.append('text').attr('class', 'debt-hub-label').attr('text-anchor', 'middle').attr('fill', '#f7f8f1')
+      .append('tspan').attr('x', 0).attr('y', -4).text('Privately held');
+    world.select('.debt-hub-label').append('tspan').attr('x', 0).attr('dy', 18).text(money(ownership.total));
+    const nodes = world.selectAll('g.debt-node').data(placed).join('g').attr('class', 'debt-node').attr('transform', group => `translate(${group.x},${group.y})`);
+    nodes.append('circle').attr('r', group => group.r).attr('fill', group => group.color);
+    nodes.append('text').attr('class', 'debt-node-label').attr('fill', '#1c2d29').attr('text-anchor', group => group.x > 40 ? 'start' : group.x < -40 ? 'end' : 'middle')
+      .attr('x', group => Math.cos(group.angle) * (group.r + 12))
+      .attr('y', group => Math.sin(group.angle) * (group.r + 12))
+      .each(function label(group) {
+        const text = d3.select(this);
+        text.append('tspan').attr('x', text.attr('x')).attr('dy', group.y > 20 ? 14 : -6).text(SHORT[group.owner]);
+        text.append('tspan').attr('x', text.attr('x')).attr('dy', 14).text(money(group.amount));
       });
-    plot.addEventListener('pointerleave', () => { hover = null; updateFocus(); });
-    plot.addEventListener('keydown', event => {
-      if (event.key === 'Escape') { pinned = null; hover = null; updateFocus(); return; }
-      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-      event.preventDefault();
-      const shown = hover ?? pinned;
-      const index = shown == null ? (event.key === 'ArrowRight' ? -1 : series.length) : series.findIndex(item => item.year === shown);
-      const next = index + (event.key === 'ArrowRight' ? 1 : -1);
-      if (next < 0 || next >= series.length) return;
-      hover = null;
-      pinned = series[next].year;
-      updateFocus();
-    });
-    updateFocus();
+
+    const steps = [...section.querySelectorAll('.debt-step')];
+    const slideTitle = stage.querySelector('.debt-index');
+    const position = stage.querySelector('.debt-position');
+    const previous = stage.querySelector('[data-debt-prev]');
+    const next = stage.querySelector('[data-debt-next]');
+    let current = null;
+    let currentIndex = -1;
+    let hold = false;
+    let fromCode = false;
+    let codeTimer = 0;
+    function show(owner) {
+      if (owner === current) return;
+      current = owner;
+      const group = placed.find(item => item.owner === owner) ?? null;
+      const index = Math.max(0, steps.findIndex(step => (step.dataset.owner || '') === (owner || '')));
+      currentIndex = index;
+      steps.forEach(step => step.classList.toggle('is-current', step.dataset.owner === owner));
+      slideTitle.textContent = steps[index]?.querySelector('span')?.textContent || '';
+      position.textContent = `Scene ${index + 1} of ${steps.length}`;
+      previous.disabled = index <= 0;
+      next.disabled = index === steps.length - 1;
+      const zoom = group ? Math.min(2.05, Math.max(1.65, 78 / group.r)) : 1;
+      const duration = reduced ? 0 : 700;
+      const wx = group ? (frameW / 2 - offsetX) / fit + viewX - zoom * group.x : 0;
+      const wy = group ? (frameH / 2 - offsetY) / fit + viewY - zoom * group.y : 0;
+      world.transition().duration(duration).ease(d3.easeCubicInOut)
+        .attr('transform', group ? `translate(${wx},${wy}) scale(${zoom})` : 'translate(0,0)');
+      nodes.classed('is-quiet', item => Boolean(group) && item.owner !== group.owner);
+      world.selectAll('.debt-link').classed('is-quiet', item => Boolean(group) && item.owner !== group.owner);
+      const shown = group ? (Math.round(group.amount / ownership.total * 1000) / 10).toFixed(1) : '';
+      const rest = group ? ((1000 - Math.round(group.amount / ownership.total * 1000)) / 10).toFixed(1) : '';
+      share.classList.toggle('is-on', Boolean(group));
+      shareBar.querySelectorAll('.debt-share-seg').forEach(segment => segment.classList.toggle('is-active', segment.dataset.owner === owner));
+      if (group) {
+        share.querySelector('.debt-share-name').textContent = `${SHORT[group.owner]} ${shown}%`;
+        share.querySelector('.debt-share-rest').textContent = `${rest}% other groups`;
+        shareBar.setAttribute('aria-label', `${SHORT[group.owner]} accounts for ${shown} percent of privately held Treasury securities. The other groups hold ${rest} percent.`);
+      }
+      focus.classList.toggle('is-note', !group);
+      focus.textContent = group
+        ? `${SHORT[group.owner]}, ${money(group.amount)} of ${money(ownership.total)} privately held.`
+        : `Circle size is the estimated holding. June 30, 2026 is the latest quarter with every group filled in. These nine groups are privately held securities.`;
+    }
+    function go(index, fromButton) {
+      const step = steps[Math.max(0, Math.min(steps.length - 1, index))];
+      if (fromButton) hold = true;
+      show(step.dataset.owner || '');
+      if (!fromButton || !window.matchMedia('(min-width: 901px)').matches) return;
+      fromCode = true;
+      step.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' });
+      window.clearTimeout(codeTimer);
+      codeTimer = window.setTimeout(() => { fromCode = false; }, reduced ? 80 : 1500);
+    }
+    previous.addEventListener('click', () => go(currentIndex - 1, true));
+    next.addEventListener('click', () => go(currentIndex + 1, true));
+    window.addEventListener('scroll', () => {
+      if (fromCode) {
+        window.clearTimeout(codeTimer);
+        codeTimer = window.setTimeout(() => { fromCode = false; }, reduced ? 80 : 200);
+        return;
+      }
+      hold = false;
+    }, { passive: true });
+    if ('IntersectionObserver' in window) {
+      const visible = new Map();
+      const observer = new IntersectionObserver(entries => {
+        for (const entry of entries) visible.set(entry.target, entry);
+        if (hold) return;
+        const ranked = [...visible.values()].filter(entry => entry.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio);
+        if (ranked.length) show(ranked[0].target.dataset.owner || '');
+      }, { rootMargin: '-25% 0px -50% 0px', threshold: [0.15, 0.4, 0.75] });
+      steps.forEach(step => observer.observe(step));
+    }
+    show('');
   } catch (error) {
     console.error('Debt chart:', error);
-    stage.innerHTML = '<p class="debt-message" role="alert">The debt chart could not be loaded. Check your connection and serve this site through a local web server, then try again.</p>';
+    stage.innerHTML = '<p class="debt-message" role="alert">The ownership chart could not be loaded. Check your connection and serve this site through a local web server, then try again.</p>';
   }
 }
