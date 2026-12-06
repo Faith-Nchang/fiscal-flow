@@ -1,221 +1,128 @@
 import { getPredictions, onPredictionsChange } from './prediction-state.js';
 
-// Annual gap uses September FYTD totals only: receipts 1.8 and net outlays 2.20.
-function prepareData(rows) {
-  const years = new Map();
+// Table 9 totals are already fiscal-year-to-date; never add monthly records.
+export function prepareGap(rows) {
+  const totals = new Map();
   for (const row of rows) {
-    if (!/^\d{4}-09-30$/.test(row['Record Date'])) continue;
-    const year = Number(row['Fiscal Year']);
-    if (year < 2016 || year > 2026) continue;
+    if (row['Record Date'] !== '2026-09-30' || row['Fiscal Year'] !== '2026') continue;
     const code = row['Sequence Number Code'];
-    if (code !== '1.8' && code !== '2.20') continue;
-    if (!years.has(year)) years.set(year, new Map());
-    if (years.get(year).has(code)) throw new Error(`Duplicate total ${year} ${code}`);
-    if (row['Data Type Code'] !== 'T') throw new Error(`Unexpected total type ${code}`);
+    if (!['1.8', '2.20'].includes(code)) continue;
     const raw = row['Current FYTD Receipt or Outlay Amount'];
-    const amount = Number(raw);
-    if (!Number.isFinite(amount) || amount <= 0) throw new Error(`Invalid total ${year} ${code}`);
-    years.get(year).set(code, amount);
+    const value = Number(raw);
+    if (totals.has(code) || row['Data Type Code'] !== 'T' || !raw?.trim() || !Number.isFinite(value) || value <= 0) throw new Error(`Invalid FY2026 total ${code}`);
+    totals.set(code, value);
   }
-  const series = [];
-  for (let year = 2016; year <= 2026; year++) {
-    const records = years.get(year);
-    if (!records?.has('1.8') || !records.has('2.20')) throw new Error(`Missing annual totals for ${year}`);
-    const receipts = records.get('1.8');
-    const outlays = records.get('2.20');
-    series.push({ year, receipts, outlays, deficit: outlays - receipts, per100: 100 * outlays / receipts });
-  }
-  return series;
+  if (totals.size !== 2) throw new Error('Missing FY2026 September totals');
+  const receipts = totals.get('1.8'), outlays = totals.get('2.20');
+  const deficit = outlays - receipts, per100 = outlays / receipts * 100;
+  if (deficit <= 0) throw new Error('This narrative requires a deficit');
+  return { receipts, outlays, deficit, per100, gapPer100: per100 - 100 };
 }
 
-const money = value => {
-  const abs = Math.abs(value);
-  const amount = abs >= 1e12 ? `$${(abs / 1e12).toFixed(2)}T` : `$${(abs / 1e9).toFixed(1)}B`;
-  return value < 0 ? `−${amount}` : amount;
-};
-const perHundred = value => `$${Math.abs(value).toFixed(2)}`;
+const dollars = n => `$${n.toFixed(2)}`;
+const trillions = n => `$${(n / 1e12).toFixed(2)} trillion`;
 
 export async function initDeficit() {
-  const stage = document.querySelector('#deficit .visual-stage');
-  if (!stage) return;
   const section = document.querySelector('#deficit');
-  stage.classList.add('deficit-stage');
-  section?.classList.add('has-deficit-chart');
-  stage.setAttribute('aria-label', 'Annual deficit and spending per 100 dollars of receipts');
-  stage.innerHTML = '<p class="deficit-message" role="status">Loading Treasury deficit data…</p>';
+  const stage = section?.querySelector('.visual-stage');
+  if (!stage || stage.dataset.initialized) return;
+  stage.dataset.initialized = 'true';
+  stage.classList.add('deficit-stage', 'gap-stage');
+  stage.innerHTML = '<p class="deficit-message" role="status">Loading Treasury data…</p>';
   try {
     const d3 = await import('https://cdn.jsdelivr.net/npm/d3@7.9.0/+esm');
-    const series = prepareData(await d3.csv('data/MTS_fiscal_data.csv'));
-    const widest = series.reduce((best, item) => item.deficit > best.deficit ? item : best);
-    stage.innerHTML = `<div class="deficit-header"><div><p class="deficit-kicker">THE DISTANCE BETWEEN</p><h3>When the numbers diverge</h3></div></div>
-      <div class="deficit-year"><div class="deficit-year-heading"><label for="deficit-year">FISCAL YEAR</label><output id="deficit-year-value" for="deficit-year">FY 2026</output></div><div class="deficit-timeline"><button class="deficit-play" type="button" aria-label="Play years" aria-pressed="false"><span class="play-icon" aria-hidden="true">▶</span><span class="play-label">Play</span></button><div class="deficit-slider"><input id="deficit-year" type="range" min="2016" max="2026" step="1" value="2026" aria-valuetext="Fiscal year 2026"><div class="deficit-year-ends" aria-hidden="true"><span>2016</span><span>2026</span></div></div><button class="deficit-reset" type="button" aria-label="Reset to latest available fiscal year, 2026">Latest <span aria-hidden="true">↺</span></button></div></div>
-      <p class="deficit-intro-copy">The shaded band is the deficit: net outlays minus receipts. Select a year on the chart or the slider.</p>
-      <div class="deficit-figures" aria-hidden="true"><p><span>Receipts</span><strong data-field="receipts"></strong></p><p><span>Net outlays</span><strong data-field="outlays"></strong></p><p><span>Deficit</span><strong data-field="deficit"></strong></p></div>
-      <div class="deficit-legend" aria-hidden="true"><span><i class="is-receipts"></i>Receipts</span><span><i class="is-outlays"></i>Net outlays</span><span><i class="is-gap"></i>Deficit</span></div>
-      <div class="deficit-plot"></div>
-      <p class="deficit-widest"></p>
-      <div class="deficit-ruler-block"><p class="deficit-kicker">PER $100 COLLECTED</p><p class="deficit-ruler-readout" aria-hidden="true"></p><div class="deficit-ruler"><div class="deficit-ruler-track"><span class="deficit-ruler-gap"></span><span class="deficit-ruler-hundred">$100</span><span class="deficit-ruler-mark"></span><span class="deficit-ruler-guess" hidden><b></b><i aria-hidden="true"></i></span></div><div class="deficit-ruler-ends" aria-hidden="true"><span data-end="low"></span><span data-end="high"></span></div></div></div>
-      <p class="deficit-summary sr-only" aria-live="polite"></p>
-      <table class="sr-only"><caption>Annual receipts, net outlays, deficit, and spending per $100 of receipts, fiscal years 2016 to 2026. Amounts are nominal.</caption><thead><tr><th scope="col">Fiscal year</th><th scope="col">Receipts</th><th scope="col">Net outlays</th><th scope="col">Deficit</th><th scope="col">Spent per $100 collected</th></tr></thead><tbody></tbody></table>
-      <p class="deficit-source">September fiscal-year-to-date totals · nominal dollars · <a href="https://fiscaldata.treasury.gov/datasets/monthly-treasury-statement/summary-of-receipts-by-source-and-outlays-by-function-of-the-u-s-government/">U.S. Treasury ↗</a></p>`;
-    const select = stage.querySelector('#deficit-year');
-    const play = stage.querySelector('.deficit-play');
-    const reset = stage.querySelector('.deficit-reset');
-    const yearValue = stage.querySelector('#deficit-year-value');
-    const summary = stage.querySelector('.deficit-summary');
-    const widestNote = stage.querySelector('.deficit-widest');
-    const rulerReadout = stage.querySelector('.deficit-ruler-readout');
-    const guessMark = stage.querySelector('.deficit-ruler-guess');
-    const tableBody = stage.querySelector('tbody');
-    for (const item of series) {
-      const row = document.createElement('tr');
-      row.innerHTML = '<th scope="row"></th><td></td><td></td><td></td><td></td>';
-      const cells = row.querySelectorAll('th, td');
-      cells[0].textContent = String(item.year);
-      cells[1].textContent = money(item.receipts);
-      cells[2].textContent = money(item.outlays);
-      cells[3].textContent = money(item.deficit);
-      cells[4].textContent = perHundred(item.per100);
-      tableBody.append(row);
+    const data = prepareGap(await d3.csv('data/MTS_fiscal_data.csv'));
+    stage.innerHTML = `<div class="gap-stage-head"><span>THE GAP · FY2026</span><span class="gap-progress"></span></div>
+      <div class="gap-stage-body"><p class="gap-stage-label"></p><div class="gap-prediction"></div><div class="gap-graphic"></div><p class="gap-annotation"></p><div class="gap-climax"></div></div>
+      <div class="gap-controls" aria-label="Deficit story controls"><button type="button" data-gap-prev>← Previous</button><span aria-live="polite" class="gap-position"></span><button type="button" data-gap-next>Next →</button></div>
+      <p class="deficit-source">FY2026 September fiscal-year-to-date totals · nominal dollars · <a href="https://fiscaldata.treasury.gov/datasets/monthly-treasury-statement/summary-of-receipts-by-source-and-outlays-by-function-of-the-u-s-government/">U.S. Treasury ↗</a></p>`;
+    const steps = [...section.querySelectorAll('.gap-step')];
+    const graphic = d3.select(stage.querySelector('.gap-graphic'));
+    const svg = graphic.append('svg').attr('viewBox', '0 0 600 340').attr('aria-hidden', 'true');
+    const unitLayer = svg.append('g');
+    const barLayer = svg.append('g');
+    const cell = 23, spacing = 5, columns = 20, left = 22, top = 42;
+    const count = Math.ceil(data.per100);
+    const units = d3.range(count).map(i => ({ i, fraction: Math.min(1, Math.max(0, data.per100 - i)) }));
+    const cells = unitLayer.selectAll('rect').data(units).join('rect')
+      .attr('x', d => left + (d.i % columns) * (cell + spacing))
+      .attr('y', d => top + Math.floor(d.i / columns) * (cell + spacing))
+      .attr('height', cell).attr('width', d => cell * (d.i < 100 ? 1 : d.fraction))
+      .attr('class', d => d.i < 100 ? 'gap-unit-receipt' : 'gap-unit-shortfall');
+    const shortfallRows = Math.ceil(Math.max(0, count - 100) / columns);
+    const outline = unitLayer.append('rect').attr('class', 'gap-unit-outline').attr('x', left - 6).attr('y', top + 5 * (cell + spacing) - 6)
+      .attr('width', columns * (cell + spacing) - spacing + 12).attr('height', shortfallRows * (cell + spacing) - spacing + 12);
+    unitLayer.append('text').attr('class', 'gap-svg-label').attr('x', left).attr('y', 24).text('EACH SQUARE = $1');
+    const x = d3.scaleLinear().domain([0, data.outlays]).range([0, 420]);
+    const bars = barLayer.append('g').attr('transform', 'translate(90,58)');
+    bars.append('line').attr('class', 'gap-baseline').attr('y1', -16).attr('y2', 165);
+    bars.append('text').attr('class', 'gap-svg-label').attr('x', 0).attr('y', -25).text('COMMON ZERO BASELINE');
+    bars.append('text').attr('class', 'gap-svg-label').attr('x', 0).attr('y', 3).text('RECEIPTS');
+    bars.append('rect').attr('class', 'gap-unit-receipt gap-bar-receipts').attr('y', 13).attr('height', 30);
+    bars.append('text').attr('class', 'gap-svg-value').attr('x', 0).attr('y', 65).text(trillions(data.receipts));
+    bars.append('text').attr('class', 'gap-svg-label').attr('x', 0).attr('y', 95).text('NET OUTLAYS');
+    bars.append('rect').attr('class', 'gap-unit-receipt gap-bar-covered').attr('y', 105).attr('height', 30);
+    bars.append('rect').attr('class', 'gap-unit-shortfall gap-bar-extra').attr('y', 105).attr('height', 30);
+    bars.append('text').attr('class', 'gap-svg-value').attr('x', 0).attr('y', 158).text(trillions(data.outlays));
+    const bracket = bars.append('g').attr('class', 'gap-bracket');
+    bracket.append('path').attr('d', `M${x(data.receipts)},145 v12 H${x(data.outlays)} v-12`);
+    bracket.append('text').attr('x', (x(data.receipts) + x(data.outlays)) / 2).attr('y', 179).attr('text-anchor', 'middle').text('THE DIFFERENCE ↑');
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let active = 0, manual = false;
+    const hasGuess = () => Number.isFinite(getPredictions()?.gap);
+    function render() {
+      const guess = hasGuess() ? getPredictions().gap : null;
+      if (active === 0 && guess === null) active = 1;
+      const effective = active;
+      steps[0].hidden = guess === null;
+      steps.forEach((el, i) => el.classList.toggle('is-current', i === effective));
+      stage.querySelector('.gap-progress').textContent = `0${effective + 1} / 05`;
+      stage.querySelector('.gap-position').textContent = `Scene ${effective + 1} of 5`;
+      stage.querySelector('[data-gap-prev]').disabled = effective <= (guess === null ? 1 : 0);
+      stage.querySelector('[data-gap-next]').disabled = effective === 4;
+      const labels = ['YOUR ESTIMATE', 'THE BASELINE', 'BEYOND RECEIPTS', 'THE NATIONAL PICTURE', 'THE NEXT QUESTION'];
+      stage.querySelector('.gap-stage-label').textContent = labels[effective];
+      stage.querySelector('.gap-prediction').textContent = effective === 0 ? dollars(guess) : '';
+      stage.querySelector('.gap-prediction').hidden = effective !== 0;
+      if (effective === 0) stage.querySelector('.gap-prediction').insertAdjacentHTML('beforeend', '<span>estimated spending for every $100 collected</span>');
+      const note = stage.querySelector('.gap-annotation');
+      if (effective === 1) note.textContent = '$100 collected · each square represents $1 in receipts.';
+      else if (effective === 2) {
+        const difference = data.per100 - guess;
+        const comparison = guess === null ? '' : Math.abs(difference) < .005 ? ` Your estimate of ${dollars(guess)} matched the displayed amount.` : ` Your estimate was ${dollars(guess)}; you ${difference > 0 ? 'underestimated' : 'overestimated'} spending by ${dollars(Math.abs(difference))}.`;
+        note.textContent = `$100 collected → ${dollars(data.per100)} spent. The outlined ${dollars(data.gapPer100)} was not covered by receipts. The final square is proportional to the fractional dollar.${comparison}`;
+      } else note.textContent = effective === 3 ? `Receipts: ${trillions(data.receipts)}. Net outlays: ${trillions(data.outlays)}. Both bars start at zero and use the same scale. The highlighted segment is spending beyond receipts.` : '';
+      const climax = stage.querySelector('.gap-climax');
+      climax.innerHTML = effective === 3 ? `<span>FY2026 FEDERAL DEFICIT</span><strong>${trillions(data.deficit)}</strong><p>This difference is the federal budget deficit—the amount by which government spending exceeds its revenue during a fiscal year.</p>` : effective === 4 ? '<strong>Where does the additional money come from?</strong><a href="#debt">Continue to the missing money ↓</a>' : '';
+      graphic.style('display', effective === 1 || effective === 2 || effective === 3 ? null : 'none');
+      unitLayer.style('display', effective === 1 || effective === 2 ? null : 'none');
+      barLayer.style('display', effective === 3 ? null : 'none');
+      const duration = reduced.matches ? 0 : 450;
+      cells.interrupt().transition().duration(duration).delay(d => reduced.matches ? 0 : (effective === 1 && d.i < 100 ? d.i * 3 : effective === 2 && d.i >= 100 ? (d.i - 100) * 5 : 0)).attr('opacity', d => d.i < 100 || effective === 2 ? 1 : 0);
+      outline.attr('opacity', effective === 2 ? 1 : 0);
+      bars.select('.gap-bar-receipts').interrupt().attr('width', 0).transition().duration(duration).attr('width', x(data.receipts));
+      bars.select('.gap-bar-covered').interrupt().attr('width', 0).transition().duration(duration).attr('width', x(data.receipts));
+      bars.select('.gap-bar-extra').interrupt().attr('x', x(data.receipts)).attr('width', 0).transition().duration(duration).attr('width', x(data.deficit));
     }
-    widestNote.textContent = `The widest gap in these years is FY${widest.year}, ${money(widest.deficit)}. The chart does not show why it widened.`;
-
-    const width = 720;
-    const height = 250;
-    const margin = { top: 28, right: 16, bottom: 32, left: 48 };
-    const innerWidth = width - margin.left - margin.right;
-    const innerHeight = height - margin.top - margin.bottom;
-    const x = d3.scaleLinear().domain([2016, 2026]).range([0, innerWidth]);
-    const y = d3.scaleLinear().domain([0, d3.max(series, item => item.outlays)]).nice().range([innerHeight, 0]);
-    const svg = d3.select(stage.querySelector('.deficit-plot')).append('svg')
-      .attr('viewBox', `0 0 ${width} ${height}`)
-      .attr('role', 'img')
-      .attr('aria-hidden', 'true');
-    const plot = svg.append('g').attr('transform', `translate(${margin.left},${margin.top})`);
-    plot.append('g').attr('class', 'deficit-axis y').call(d3.axisLeft(y).ticks(4).tickSize(-innerWidth).tickFormat(value => value === 0 ? '$0' : `$${Number((value / 1e12).toFixed(1))}T`)).call(group => group.select('.domain').remove());
-    plot.append('g').attr('class', 'deficit-axis x').attr('transform', `translate(0,${innerHeight})`).call(d3.axisBottom(x).tickValues(series.map(item => item.year)).tickFormat(d3.format('d')));
-    plot.append('path').attr('class', 'deficit-band').attr('d', d3.area().x(item => x(item.year)).y0(item => y(item.receipts)).y1(item => y(item.outlays))(series));
-    plot.append('path').attr('class', 'deficit-line is-receipts').attr('d', d3.line().x(item => x(item.year)).y(item => y(item.receipts))(series));
-    plot.append('path').attr('class', 'deficit-line is-outlays').attr('d', d3.line().x(item => x(item.year)).y(item => y(item.outlays))(series));
-    plot.selectAll('circle.deficit-point').data(series.flatMap(item => [{ ...item, key: 'receipts' }, { ...item, key: 'outlays' }])).join('circle')
-      .attr('class', item => `deficit-point is-${item.key}`)
-      .attr('cx', item => x(item.year))
-      .attr('cy', item => y(item[item.key]))
-      .attr('r', 2.5);
-    const atRight = x(widest.year) > innerWidth * 0.72;
-    plot.append('circle').attr('class','deficit-peak-ring')
-      .attr('cx',x(widest.year)).attr('cy',y(widest.outlays)).attr('r',7);
-    plot.append('line').attr('class','deficit-annotation-line')
-      .attr('x1',x(widest.year)).attr('y1',y(widest.outlays))
-      .attr('x2',x(widest.year) + (atRight ? -18 : 18)).attr('y2',y(widest.outlays) - 14);
-    plot.append('text').attr('class', 'deficit-widest-label')
-      .attr('x', x(widest.year) + (atRight ? -21 : 21))
-      .attr('y', y(widest.outlays) - 14)
-      .attr('text-anchor', atRight ? 'end' : 'start')
-      .text(`FY${widest.year}: widest gap`);
-    const cursor = plot.append('g').attr('class', 'deficit-cursor');
-    cursor.append('line').attr('y1', 0).attr('y2', innerHeight);
-    cursor.append('circle').attr('class', 'is-receipts').attr('r', 4.5);
-    cursor.append('circle').attr('class', 'is-outlays').attr('r', 4.5);
-    cursor.append('text').attr('class', 'deficit-cursor-label').attr('y', -10).attr('text-anchor', 'middle');
-    const band = x(2017) - x(2016);
-    plot.selectAll('rect.deficit-hit').data(series).join('rect')
-      .attr('class', 'deficit-hit')
-      .attr('fill', 'transparent')
-      .attr('x', item => Math.max(0, x(item.year) - band / 2))
-      .attr('width', item => Math.min(innerWidth, x(item.year) + band / 2) - Math.max(0, x(item.year) - band / 2))
-      .attr('y', 0)
-      .attr('height', innerHeight)
-      .on('click', (event, item) => { stopPlayback(); select.value = String(item.year); update(); });
-    cursor.raise();
-
-    let guess = Number.isFinite(getPredictions()?.gap) ? getPredictions().gap : null;
-    let timer = null;
-    const current = () => series.find(item => item.year === Number(select.value));
-    function stopPlayback() {
-      if (timer !== null) window.clearInterval(timer);
-      timer = null;
-      play.setAttribute('aria-pressed', 'false');
-      play.setAttribute('aria-label', 'Play years');
-      play.querySelector('.play-icon').textContent = '▶';
-      play.querySelector('.play-label').textContent = 'Play';
+    function setStep(i, scroll = false) {
+      active = Math.max(hasGuess() ? 0 : 1, Math.min(4, i));
+      render();
+      if (scroll && window.matchMedia('(min-width: 901px)').matches) { manual = true; steps[active].scrollIntoView({ behavior: reduced.matches ? 'auto' : 'smooth', block: 'center' }); window.setTimeout(() => { manual = false; }, 800); }
     }
-    function place(value, low, high) {
-      return `${((value - low) / (high - low)) * 100}%`;
+    stage.querySelector('[data-gap-prev]').addEventListener('click', () => setStep(active - 1, true));
+    stage.querySelector('[data-gap-next]').addEventListener('click', () => setStep(active + 1, true));
+    if ('IntersectionObserver' in window) {
+      const observer = new IntersectionObserver(entries => {
+        if (manual) return;
+        const visible = entries.filter(entry => entry.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
+        if (visible) setStep(steps.indexOf(visible.target));
+      }, { rootMargin: '-35% 0px -45% 0px', threshold: 0 });
+      steps.forEach(step => observer.observe(step));
     }
-    function updateRuler(item) {
-      const showGuess = guess != null && item.year === 2026;
-      const low = showGuess ? Math.min(100, guess) : 100;
-      const high = showGuess ? Math.max(200, guess, item.per100) : Math.max(200, item.per100);
-      const gap = stage.querySelector('.deficit-ruler-gap');
-      const hundred = stage.querySelector('.deficit-ruler-hundred');
-      const mark = stage.querySelector('.deficit-ruler-mark');
-      const hundredAt = (100 - low) / (high - low) * 100;
-      const markAt = (item.per100 - low) / (high - low) * 100;
-      hundred.style.left = place(100, low, high);
-      hundred.textContent = low < 100 ? '$100' : '';
-      mark.style.left = place(item.per100, low, high);
-      gap.style.left = `${Math.min(hundredAt, markAt)}%`;
-      gap.style.width = `${Math.abs(markAt - hundredAt)}%`;
-      stage.querySelector('[data-end="low"]').textContent = low === 100 ? '$100 collected' : perHundred(low);
-      stage.querySelector('[data-end="high"]').textContent = perHundred(high);
-      const uncovered = item.per100 - 100;
-      rulerReadout.textContent = uncovered >= 0
-        ? `${perHundred(item.per100)} spent per $100 collected. ${perHundred(uncovered)} is not covered.`
-        : `${perHundred(item.per100)} spent per $100 collected, ${perHundred(-uncovered)} under the amount collected.`;
-      guessMark.hidden = !showGuess;
-      if (showGuess) {
-        const guessAt = (guess - low) / (high - low);
-        guessMark.style.left = place(guess, low, high);
-        guessMark.style.transform = guessAt > 0.75 ? 'translateX(-100%)' : guessAt < 0.2 ? 'translateX(0)' : 'translateX(-50%)';
-        guessMark.querySelector('b').textContent = `Your FY2026 estimate ${perHundred(guess)}`;
-      }
-    }
-    function update() {
-      const item = current();
-      yearValue.value = `FY ${item.year}`;
-      yearValue.textContent = `FY ${item.year}`;
-      select.setAttribute('aria-valuetext', `Fiscal year ${item.year}`);
-      stage.querySelector('[data-field="receipts"]').textContent = money(item.receipts);
-      stage.querySelector('[data-field="outlays"]').textContent = money(item.outlays);
-      stage.querySelector('[data-field="deficit"]').textContent = money(item.deficit);
-      cursor.attr('transform', `translate(${x(item.year)},0)`);
-      cursor.select('.is-receipts').attr('cy', y(item.receipts));
-      cursor.select('.is-outlays').attr('cy', y(item.outlays));
-      const label = item.year === widest.year ? `FY ${item.year} · widest` : `FY ${item.year}`;
-      cursor.select('text').text(label).attr('text-anchor', x(item.year) > innerWidth * 0.82 ? 'end' : x(item.year) < innerWidth * 0.12 ? 'start' : 'middle');
-      updateRuler(item);
-      const uncovered = item.per100 - 100;
-      const coverage = uncovered >= 0
-        ? `${perHundred(item.per100)} spent per $100 collected. ${perHundred(uncovered)} is not covered.`
-        : `${perHundred(item.per100)} spent per $100 collected, ${perHundred(-uncovered)} under the amount collected.`;
-      const estimate = guess != null && item.year === 2026 ? ` Your FY2026 estimate was ${perHundred(guess)}.` : '';
-      summary.textContent = `Fiscal year ${item.year}. Receipts ${money(item.receipts)}. Net outlays ${money(item.outlays)}. Deficit ${money(item.deficit)}. ${coverage}${estimate}`;
-    }
-    select.addEventListener('pointerdown', stopPlayback);
-    select.addEventListener('input', () => { stopPlayback(); update(); });
-    reset.addEventListener('click', () => { stopPlayback(); select.value = select.max; update(); });
-    play.addEventListener('click', () => {
-      if (timer !== null) { stopPlayback(); return; }
-      if (Number(select.value) >= Number(select.max)) { select.value = select.min; update(); }
-      play.setAttribute('aria-pressed', 'true');
-      play.setAttribute('aria-label', 'Pause years');
-      play.querySelector('.play-icon').textContent = '❚❚';
-      play.querySelector('.play-label').textContent = 'Pause';
-      timer = window.setInterval(() => {
-        select.value = String(Number(select.value) + 1);
-        update();
-        if (Number(select.value) >= Number(select.max)) stopPlayback();
-      }, 1200);
-    });
-    document.addEventListener('visibilitychange', () => { if (document.hidden) stopPlayback(); });
-    onPredictionsChange(value => {
-      guess = Number.isFinite(value?.gap) ? value.gap : null;
-      update();
-    });
-    update();
+    onPredictionsChange(() => render());
+    render();
   } catch (error) {
-    console.error('Deficit chart:', error);
-    stage.innerHTML = '<p class="deficit-message" role="alert">The deficit chart could not be loaded. Check your connection and serve this site through a local web server, then try again.</p>';
+    console.error('Deficit story:', error);
+    stage.innerHTML = '<p class="deficit-message" role="alert">The FY2026 deficit story could not be loaded. Check your connection and try again.</p>';
   }
 }

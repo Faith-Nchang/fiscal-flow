@@ -60,22 +60,18 @@ export async function initPrediction() {
       const chart = d3.select(container).append('div').attr('class', options.diverging ? 'reveal-bars diverging-chart' : 'reveal-bars');
       const axis = chart.append('div').attr('class', options.diverging ? 'reveal-scale diverging-scale' : 'reveal-scale').attr('aria-hidden','true');
       if (options.diverging) {
-        axis.append('span').attr('class','diverging-min-label').text(options.format(min));
+        const axisMoney = n => `${n < 0 ? '−' : ''}$${(Math.abs(n) / 1e12).toFixed(1)}T`;
+        axis.append('span').attr('class','diverging-min-label').text(axisMoney(min));
         axis.append('span').attr('class','diverging-zero-label').style('left', `${scale(0)}%`).text('$0');
-        axis.append('span').attr('class','diverging-max-label').text(options.format(max));
+        axis.append('span').attr('class','diverging-max-label').text(axisMoney(max));
       } else axis.html(`<span>${options.format(min)}</span><span>${options.format((min + max)/2)}</span><span>${options.format(max)}</span>`);
       const row = chart.selectAll('.reveal-row').data(rows).join('div').attr('class','reveal-row');
       const labels = row.append('div').attr('class','reveal-label');
       labels.append('span').text(d => d.name);
-      labels.append('strong').classed('sr-only', Boolean(options.diverging)).text(d => options.format(d.value) + (d.share !== undefined ? ` · ${d.share.toFixed(1)}%` : ''));
+      labels.append('strong').text(d => options.format(d.value) + (!options.diverging && d.share !== undefined ? ` · ${d.share.toFixed(1)}%` : ''));
       const track = row.append('div').attr('class','reveal-track').attr('aria-hidden','true');
       track.append('span').attr('class','reveal-zero').style('left', `${scale(0)}%`);
       const bars = track.append('span').attr('class', d => `reveal-bar ${d.className || ''}`).style('left', d => `${Math.min(scale(0),scale(d.value))}%`).style('width','0%');
-      if (options.diverging) {
-        track.append('span').attr('class', d => `diverging-value ${d.value < 0 ? 'is-negative' : scale(d.value) > 78 ? 'is-end' : 'is-positive'}`)
-          .style('left', d => `${scale(d.value)}%`)
-          .text(d => options.format(d.value));
-      }
       if (options.diverging || matchMedia('(prefers-reduced-motion: reduce)').matches) bars.style('width',d => `${Math.abs(scale(d.value)-scale(0))}%`);
       else bars.transition().duration(650).style('width',d => `${Math.abs(scale(d.value)-scale(0))}%`);
       if (options.subtext) row.append('p').attr('class','reveal-subtext').text(options.subtext);
@@ -121,9 +117,9 @@ export async function initPrediction() {
       summary.textContent = 'View all functions and offsets';
       details.append(summary);
       const heading = document.createElement('h5'); heading.textContent = 'All functions, including offsets'; details.append(heading);
-      const explanation = document.createElement('p'); explanation.textContent = 'Bars to the right of zero add to net outlays. Negative bars to the left are net offsets, including receipts or recoveries that reduce the reported total.'; details.append(explanation);
+      const explanation = document.createElement('p'); explanation.textContent = 'Each bar starts at zero. Spending extends right; offsets extend left and reduce total net outlays.'; details.append(explanation);
       const legend = document.createElement('div'); legend.className = 'offset-legend';
-      legend.innerHTML = '<span><i class="offset-swatch"></i>Negative net outlay</span><span><i class="positive-swatch"></i>Positive net outlay</span>';
+      legend.innerHTML = '<span><i class="offset-swatch" aria-hidden="true"></i>Offsets · reduce outlays</span><span><i class="positive-swatch" aria-hidden="true"></i>Spending · adds to outlays</span>';
       details.append(legend);
       const fullChart = document.createElement('div'); fullChart.setAttribute('role','group'); fullChart.setAttribute('aria-label','All spending functions; negative values reduce net outlays'); details.append(fullChart);
       barChart(fullChart, ranked.map(f => ({...asBar(f), name: `${f.name}${f.amount < 0 ? ' · offset' : f.code===largest.code ? ' · largest' : f.code===predicted?.code ? ' · your prediction' : ''}`, className: f.amount < 0 ? 'offset' : 'positive'})), {format:money, diverging:true});

@@ -68,6 +68,38 @@
 .sankey-link{transition:stroke-opacity .4s,opacity .4s}@media(prefers-reduced-motion:reduce){.sankey-link{transition:none}}
 .sankey-link.is-narrative{stroke:#245f4b;stroke-opacity:.8}.sankey-node.is-narrative rect:not(.sankey-pool-outline){stroke:#a54d35;stroke-width:4}.sankey-node.is-narrative .sankey-pool-outline{stroke:#a54d35;stroke-width:3}
 .sankey-tooltip{position:fixed;z-index:20;width:min(320px,calc(100vw - 24px));max-height:min(55vh,400px);overflow:auto;padding:18px 20px;background:#1c3028;border:1px solid #72917b;box-shadow:0 12px 28px #14231d40;color:#f5f3eb;font-size:12px;line-height:1.5;pointer-events:none}.sankey-tooltip[hidden]{display:none}.sankey-tooltip-kicker{display:block;color:#b8cdbc;font-size:9px;font-weight:700;letter-spacing:.13em;margin-bottom:8px}.sankey-tooltip strong{display:block;font:400 20px/1.2 var(--serif)}.sankey-tooltip-amount{margin:10px 0 0;font-size:18px;font-weight:700;color:#f5f3eb}.sankey-tooltip-caption{margin:10px 0 0;padding-top:10px;border-top:1px solid #587063;color:#d5e3d6;font-size:11px;line-height:1.5}
+
+/* Chapter 05: a single stage moves from the human scale to national totals. */
+.gap-story{display:grid;grid-template-columns:minmax(200px,.8fr) minmax(0,2fr);gap:clamp(32px,6vw,90px);align-items:start}
+.gap-step{min-height:75vh;padding:35px 0 80px;border-top:1px solid #71877a;opacity:.6;transition:opacity .3s}
+.gap-step[hidden]{display:none}.gap-step.is-current{opacity:1;border-color:#d3ab91}.gap-step>span,.gap-stage-head,.gap-stage-label{font:700 10px var(--sans);letter-spacing:.13em;color:#b5c9b8}.gap-step h3{font-size:clamp(1.8rem,2.7vw,2.7rem);margin:24px 0 15px}.gap-step p{font-size:15px;color:#d0dcd1;max-width:300px;line-height:1.7}
+.gap-stage{position:sticky;top:20px;min-height:0;background:#30443d;display:flex;flex-direction:column;gap:18px}.gap-stage-head{display:flex;justify-content:space-between;border-bottom:1px solid #6a8172;padding-bottom:15px}.gap-stage-body{min-height:420px;display:flex;flex-direction:column;justify-content:center}.gap-stage-label{color:#d3ab91;margin:0 0 14px}.gap-prediction{font:400 clamp(4rem,8vw,7rem)/1 var(--serif);color:#f5f3eb}.gap-prediction span{display:block;max-width:230px;margin-top:15px;font:400 15px/1.5 var(--sans);color:#cfddd0}.gap-graphic svg{width:100%;height:auto;display:block;overflow:visible}.gap-unit-receipt{fill:#8dbb9e}.gap-unit-shortfall{fill:#e7a88a}.gap-unit-outline{fill:none;stroke:#e7a88a;stroke-width:1.5;stroke-dasharray:4 3}.gap-svg-label{font:700 11px var(--sans);letter-spacing:.08em;fill:#d3dfd4}.gap-svg-value{font:400 17px var(--serif);fill:#f5f3eb}.gap-baseline,.gap-bracket path{stroke:#d4e1d5;stroke-width:1.5;fill:none}.gap-bracket text{font:700 10px var(--sans);letter-spacing:.08em;fill:#e7a88a}.gap-annotation{font-size:13px;line-height:1.6;color:#e0e9df;margin:8px 0 0;max-width:600px}.gap-climax span{font:700 10px var(--sans);letter-spacing:.13em;color:#e7a88a}.gap-climax strong{display:block;font:400 clamp(2.4rem,5vw,4.8rem)/1.05 var(--serif);color:#f5f3eb;margin:8px 0}.gap-climax p{font-size:13px;line-height:1.6;color:#d0ddd0;max-width:500px;margin:0}.gap-climax a{display:inline-block;margin-top:20px;color:#e7c2a8;font-size:13px}.gap-controls{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid #6a8172;padding-top:14px}.gap-controls button{border:0;background:transparent;color:#f5f3eb;font:700 12px var(--sans);padding:8px 0;cursor:pointer}.gap-controls button:disabled{opacity:.35;cursor:default}.gap-controls button:focus-visible{outline:2px solid #e7a88a;outline-offset:4px}.gap-position{font-size:10px;color:#c3d3c5}.gap-stage .deficit-source{margin:0}.gap-stage .deficit-source a{color:inherit}
+@media(max-width:900px){.gap-story{display:flex;flex-direction:column-reverse;gap:30px}.gap-stage{position:relative;top:auto;width:100%;box-sizing:border-box}.gap-stage-body{min-height:300px}.gap-steps{width:100%}.gap-step{min-height:35vh;padding:25px 0 45px}.gap-step p{max-width:520px}}
+@media(max-width:650px){.gap-stage-body{min-height:250px}.gap-climax strong{font-size:2.5rem}.gap-annotation{font-size:12px}.gap-step{min-height:30vh}}
+@media(prefers-reduced-motion:reduce){.gap-step{transition:none}}
+
+/* Full spending breakdown: keep labels separate from the diverging marks. */
+.ranking-details{margin-top:22px;border-top:1px solid #a7b6a5}
+.ranking-details summary{display:flex;align-items:center;justify-content:space-between;gap:16px;list-style:none;padding:19px 2px;font-size:13px}
+.ranking-details summary::-webkit-details-marker{display:none}
+.ranking-details summary::after{content:'+';font:400 23px/1 var(--serif);color:#a54d35}
+.ranking-details[open] summary::after{content:'−'}
+.ranking-details h5{font-size:clamp(1.5rem,2.5vw,2rem);margin:12px 0 9px}
+.ranking-details p{color:#526258;max-width:520px;line-height:1.6}
+.offset-legend{gap:10px 22px;margin:20px 0 14px;font-weight:600;color:#344f3e}
+.offset-legend i{width:11px;height:11px}
+.ranking-details .diverging-chart{padding:20px clamp(16px,2.5vw,28px);background:#f7f8f1}
+.diverging-chart .diverging-scale{height:30px;border-bottom:1px solid #9cae9d;color:#52665a;font-weight:600}
+.diverging-chart .diverging-zero-label{color:#203b2e}
+.diverging-chart .reveal-row{padding:13px 0 11px;border-bottom:1px solid #d8e0d4}
+.diverging-chart .reveal-row:last-child{border-bottom:0}
+.diverging-chart .reveal-label{align-items:baseline;gap:16px;font-size:12px;line-height:1.4}
+.diverging-chart .reveal-label span{padding:0;max-width:75%}
+.diverging-chart .reveal-label strong{font-size:12px;color:#203b2e;white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
+.diverging-chart .reveal-track{height:18px;margin-top:8px}
+.diverging-chart .reveal-bar{height:12px;top:3px}
+.diverging-chart .reveal-zero{top:-5px;bottom:-11px;border-width:1px;border-color:#294b3a}
+@media(max-width:500px){.ranking-details .diverging-chart{padding:16px 14px}.diverging-chart .reveal-label{font-size:11px;gap:8px}.diverging-chart .reveal-label strong{font-size:10px;max-width:none;white-space:nowrap}.diverging-chart .reveal-label span{max-width:65%}.diverging-chart .diverging-scale{font-size:9px}}
 .flow-kicker,.flow-year label,.flow-scale,.flow-source,.flow-group-label{font-size:9px;letter-spacing:.12em;font-weight:700;color:#53645a}
 .flow-kicker{margin:0 0 10px}
 .flow-year{margin:22px 0 8px}
