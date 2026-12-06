@@ -11,7 +11,7 @@ Serve the repository root with any static HTTP server, then open the local addre
 - `index.html`: narrative content, landmarks, and visualization containers.
 - `css/style.css`: shared design tokens, responsive layouts, and reduced-motion styles.
 - `js/script.js` and `js/revenue.js`: frontend entry point and the revenue chart module.
-- `js/flow.js`: spending-function chart, with offsets drawn on the other side of zero.
+- `js/flow.js` and `js/sankey-data.js`: FY2026 guided funding flow and its validated accounting bridge. `js/spending-bars.js` preserves the earlier spending-function chart for possible reuse.
 - `js/deficit.js`: annual receipts and net outlays, with the deficit as the band between them and a separate scale for spending per $100 of receipts.
 - `js/debt.js`: fiscal years 2018–2026. Each year pairs the Table 9 deficit with the change in principal debt held by the public. The FY2026 stock splits that principal into debt held by the public and intragovernmental holdings.
 - `js/history.js`: fiscal years 2016–2026 at once. Receipts and net outlays are lines; the deficit is columns on a separate scale. A second view shows six function shares of net outlays. Scrolling between the two story steps switches the view on a wide screen.
@@ -19,8 +19,10 @@ Serve the repository root with any static HTTP server, then open the local addre
 - `data/MTS_fiscal_data.csv`: original Treasury Table 9 snapshot.
 - `data/SFD_SchedFedDebtMo_20161201_20261130.csv`: Schedules of Federal Debt. The debt chart uses September 30 principal balances, in millions of dollars in the source.
 - `scripts/validate-data.js` and `scripts/EDA.js`: validation and exploratory analysis; run with Node.
+- `scripts/test-sankey.mjs`: checks the funding bridge and signed adjustments (`node scripts/test-sankey.mjs`).
 - `scripts/test-spending.mjs`: checks spending reconciliation, invalid input data, and shared state (`node scripts/test-spending.mjs`).
 - `docs/FISCALFLOW_SPEC.md`, `docs/DATA_VALIDATION.md`, and `docs/EDA.md`: project plan, data checks, and exploratory findings.
+- `docs/NARRATIVE_DESIGN.md`: communication intent, annotation choices, and remaining narrative limitations.
 
 ## Data and methodology
 

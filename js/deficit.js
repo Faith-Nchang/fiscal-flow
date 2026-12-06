@@ -103,11 +103,16 @@ export async function initDeficit() {
       .attr('cy', item => y(item[item.key]))
       .attr('r', 2.5);
     const atRight = x(widest.year) > innerWidth * 0.72;
+    plot.append('circle').attr('class','deficit-peak-ring')
+      .attr('cx',x(widest.year)).attr('cy',y(widest.outlays)).attr('r',7);
+    plot.append('line').attr('class','deficit-annotation-line')
+      .attr('x1',x(widest.year)).attr('y1',y(widest.outlays))
+      .attr('x2',x(widest.year) + (atRight ? -18 : 18)).attr('y2',y(widest.outlays) - 14);
     plot.append('text').attr('class', 'deficit-widest-label')
-      .attr('x', x(widest.year) + (atRight ? -8 : 8))
-      .attr('y', y(widest.outlays) - 10)
+      .attr('x', x(widest.year) + (atRight ? -21 : 21))
+      .attr('y', y(widest.outlays) - 14)
       .attr('text-anchor', atRight ? 'end' : 'start')
-      .text('Widest gap');
+      .text(`FY${widest.year}: widest gap`);
     const cursor = plot.append('g').attr('class', 'deficit-cursor');
     cursor.append('line').attr('y1', 0).attr('y2', innerHeight);
     cursor.append('circle').attr('class', 'is-receipts').attr('r', 4.5);
@@ -139,8 +144,9 @@ export async function initDeficit() {
       return `${((value - low) / (high - low)) * 100}%`;
     }
     function updateRuler(item) {
-      const low = guess == null ? 100 : Math.min(100, guess);
-      const high = guess == null ? 200 : Math.max(200, guess, item.per100);
+      const showGuess = guess != null && item.year === 2026;
+      const low = showGuess ? Math.min(100, guess) : 100;
+      const high = showGuess ? Math.max(200, guess, item.per100) : Math.max(200, item.per100);
       const gap = stage.querySelector('.deficit-ruler-gap');
       const hundred = stage.querySelector('.deficit-ruler-hundred');
       const mark = stage.querySelector('.deficit-ruler-mark');
@@ -157,12 +163,12 @@ export async function initDeficit() {
       rulerReadout.textContent = uncovered >= 0
         ? `${perHundred(item.per100)} spent per $100 collected. ${perHundred(uncovered)} is not covered.`
         : `${perHundred(item.per100)} spent per $100 collected, ${perHundred(-uncovered)} under the amount collected.`;
-      guessMark.hidden = guess == null;
-      if (guess != null) {
+      guessMark.hidden = !showGuess;
+      if (showGuess) {
         const guessAt = (guess - low) / (high - low);
         guessMark.style.left = place(guess, low, high);
         guessMark.style.transform = guessAt > 0.75 ? 'translateX(-100%)' : guessAt < 0.2 ? 'translateX(0)' : 'translateX(-50%)';
-        guessMark.querySelector('b').textContent = `Your estimate ${perHundred(guess)}`;
+        guessMark.querySelector('b').textContent = `Your FY2026 estimate ${perHundred(guess)}`;
       }
     }
     function update() {
@@ -183,7 +189,7 @@ export async function initDeficit() {
       const coverage = uncovered >= 0
         ? `${perHundred(item.per100)} spent per $100 collected. ${perHundred(uncovered)} is not covered.`
         : `${perHundred(item.per100)} spent per $100 collected, ${perHundred(-uncovered)} under the amount collected.`;
-      const estimate = guess == null ? '' : ` Your estimate was ${perHundred(guess)}.`;
+      const estimate = guess != null && item.year === 2026 ? ` Your FY2026 estimate was ${perHundred(guess)}.` : '';
       summary.textContent = `Fiscal year ${item.year}. Receipts ${money(item.receipts)}. Net outlays ${money(item.outlays)}. Deficit ${money(item.deficit)}. ${coverage}${estimate}`;
     }
     select.addEventListener('pointerdown', stopPlayback);

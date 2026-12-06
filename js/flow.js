@@ -1,262 +1,138 @@
-// Annual outlays use September FYTD values. Headers and the net total are excluded from the bars.
-const FUNCTIONS = [
-  { code: '2.1', short: 'National defense' },
-  { code: '2.2', short: 'International affairs' },
-  { code: '2.3', short: 'Science, space & technology' },
-  { code: '2.4', short: 'Energy' },
-  { code: '2.5', short: 'Natural resources & environment' },
-  { code: '2.6', short: 'Agriculture' },
-  { code: '2.7', short: 'Commerce & housing credit' },
-  { code: '2.8', short: 'Transportation' },
-  { code: '2.9', short: 'Community & regional development' },
-  { code: '2.10', short: 'Education, training & social services' },
-  { code: '2.11', short: 'Health' },
-  { code: '2.12', short: 'Medicare' },
-  { code: '2.13', short: 'Income security' },
-  { code: '2.14', short: 'Social Security' },
-  { code: '2.15', short: 'Veterans benefits & services' },
-  { code: '2.16', short: 'Administration of justice' },
-  { code: '2.17', short: 'General government' },
-  { code: '2.18', short: 'Net interest' },
-  { code: '2.19', short: 'Undistributed offsetting receipts' },
+import { buildFundingModel } from './sankey-data.js';
+import { getPredictions } from './prediction-state.js';
+
+const STEPS = [
+  'Many sources contribute to receipts. The largest source is highlighted.',
+  'Receipts combine in an aggregate pool. The pool does not assign any source to a program.',
+  'The positive spending functions fan out from the pool. Adjustments are introduced next.',
+  'The gap and accounting adjustments complete the bridge between receipts and net outlays.'
 ];
-
-function prepareData(rows) {
-  const years = new Map();
-  const shortName = new Map(FUNCTIONS.map(item => [item.code, item.short]));
-  for (const row of rows) {
-    if (!/^\d{4}-09-30$/.test(row['Record Date'])) continue;
-    const year = Number(row['Fiscal Year']);
-    if (year < 2016 || year > 2026) continue;
-    const code = row['Sequence Number Code'];
-    if (!years.has(year)) years.set(year, new Map());
-    if (years.get(year).has(code)) throw new Error('Duplicate annual category');
-    if (row['Data Type Code'] === 'S') continue;
-    const raw = row['Current FYTD Receipt or Outlay Amount'];
-    const amount = Number(raw);
-    if (!Number.isFinite(amount) || raw === 'null') throw new Error('Invalid annual amount');
-    years.get(year).set(code, { amount, name: row['Classification Description'] });
-  }
-  for (let year = 2016; year <= 2026; year++) {
-    const records = years.get(year);
-    const required = ['2.20', ...FUNCTIONS.map(item => item.code)];
-    if (!records || required.some(code => !records.has(code)) || records.get('2.20').amount <= 0) throw new Error(`Missing annual data for ${year}`);
-    for (const code of FUNCTIONS.map(item => item.code)) {
-      if (!shortName.has(code) || !records.get(code).name) throw new Error(`Missing function name ${code}`);
-    }
-    if (records.get('2.20').name !== 'Total') throw new Error(`Unexpected outlay total for ${year}`);
-    const sum = FUNCTIONS.reduce((total, item) => total + records.get(item.code).amount, 0);
-    if (Math.abs(sum - records.get('2.20').amount) > 0.1) throw new Error(`Outlay totals do not reconcile for ${year}`);
-  }
-  return years;
-}
-
-const money = value => {
-  const abs = Math.abs(value);
-  const amount = abs >= 1e12 ? `$${(abs / 1e12).toFixed(2)}T` : `$${(abs / 1e9).toFixed(1)}B`;
-  return value < 0 ? `−${amount}` : amount;
-};
-const percent = (amount, total) => {
-  const text = `${(100 * amount / total).toFixed(1)}%`;
-  return amount < 0 ? text.replace('-', '−') : text;
-};
+const money = n => `${n < 0 ? '−' : ''}$${Math.abs(n)>=1e12 ? (Math.abs(n)/1e12).toFixed(2)+'T' : (Math.abs(n)/1e9).toFixed(1)+'B'}`;
 
 export async function initFlow() {
-  const stage = document.querySelector('#flow .visual-stage');
+  const section=document.querySelector('#flow'), stage=section?.querySelector('.sankey-stage');
   if (!stage) return;
-  stage.classList.add('flow-stage');
-  stage.setAttribute('aria-label', 'Federal spending by function');
-  stage.innerHTML = '<p class="flow-message" role="status">Loading Treasury spending data…</p>';
+  stage.innerHTML='<p role="status">Loading the Treasury funding picture…</p>';
   try {
-    const d3 = await import('https://cdn.jsdelivr.net/npm/d3@7.9.0/+esm');
-    const years = prepareData(await d3.csv('data/MTS_fiscal_data.csv'));
-    stage.innerHTML = `<div class="flow-header"><div><p class="flow-kicker">THE SPENDING PICTURE</p><h3>Where the money goes</h3></div></div>
-      <div class="flow-year"><div class="flow-year-heading"><label for="flow-year">FISCAL YEAR</label><output id="flow-year-value" for="flow-year">FY 2026</output></div><div class="flow-timeline"><button class="flow-play" type="button" aria-label="Play years" aria-pressed="false"><span class="play-icon" aria-hidden="true">▶</span><span class="play-label">Play</span></button><div class="flow-slider"><input id="flow-year" type="range" min="2016" max="2026" step="1" value="2026" aria-valuetext="Fiscal year 2026"><div class="flow-year-ends" aria-hidden="true"><span>2016</span><span>2026</span></div></div><button class="flow-reset" type="button" aria-label="Reset to latest available fiscal year, 2026">Latest <span aria-hidden="true">↺</span></button></div></div>
-      <p class="flow-intro">Bars to the right of zero are spending functions, ranked from largest to smallest. Bars to the left are offsets: negative amounts that reduce net outlays. Hover, focus, or select a row for details. Press Escape to close.</p>
-      <p class="flow-equation" aria-live="polite"></p>
-      <p class="flow-note">Shares use net outlays as the denominator, so positive shares can add to more than 100%.</p>
-      <div class="flow-legend"><span><i class="flow-swatch is-spend" aria-hidden="true"></i>Spending function</span><span><i class="flow-swatch is-offset" aria-hidden="true"></i>Offset</span></div>
-      <p class="flow-scale"></p>
-      <div class="flow-chart">
-        <div class="flow-axis" aria-hidden="true"><span></span><span class="flow-axis-track"><span class="flow-axis-zero">$0</span></span><span></span><span>SHARE</span></div>
-        <section class="flow-block" aria-labelledby="flow-spending-heading"><h4 id="flow-spending-heading">Spending functions</h4><div class="flow-rows" data-group="spending"></div></section>
-        <section class="flow-block" aria-labelledby="flow-offset-heading"><h4 id="flow-offset-heading">Offsets</h4><div class="flow-rows" data-group="offsets"></div></section>
-      </div>
-      <div class="flow-tooltip" id="flow-tooltip" role="tooltip" hidden></div>
-      <p class="flow-source">Annual fiscal-year-to-date totals · nominal dollars · <a href="https://fiscaldata.treasury.gov/datasets/monthly-treasury-statement/summary-of-receipts-by-source-and-outlays-by-function-of-the-u-s-government/">U.S. Treasury ↗</a></p>`;
-    const select = stage.querySelector('#flow-year');
-    const play = stage.querySelector('.flow-play');
-    const reset = stage.querySelector('.flow-reset');
-    const yearValue = stage.querySelector('#flow-year-value');
-    const equation = stage.querySelector('.flow-equation');
-    const tooltip = stage.querySelector('#flow-tooltip');
-    const spendingRows = stage.querySelector('[data-group="spending"]');
-    const offsetRows = stage.querySelector('[data-group="offsets"]');
-    const amounts = [...years.values()].flatMap(records => FUNCTIONS.map(item => records.get(item.code).amount));
-    const minAmount = Math.min(0, d3.min(amounts));
-    const maxAmount = Math.max(0, d3.max(amounts));
-    const scale = d3.scaleLinear().domain(minAmount === maxAmount ? [0, 1] : [minAmount, maxAmount]).range([0, 100]);
-    stage.querySelector('.flow-scale').textContent = `FIXED SCALE ${money(minAmount)} TO ${money(maxAmount)} · NOMINAL`;
-    stage.querySelector('.flow-axis-zero').style.left = `${scale(0)}%`;
-    let selected = null, activeCode = null, timer = null;
-
-    function entriesFor(records) {
-      return FUNCTIONS.map(item => {
-        const record = records.get(item.code);
-        return { code: item.code, short: item.short, name: record.name, amount: record.amount };
-      });
+    const [d3, sankeyLib] = await Promise.all([import('https://cdn.jsdelivr.net/npm/d3@7.9.0/+esm'),import('https://cdn.jsdelivr.net/npm/d3-sankey@0.12.3/+esm')]);
+    const model=buildFundingModel(await d3.csv('data/MTS_fiscal_data.csv'));
+    stage.innerHTML=`<div class="sankey-head"><div><p class="sankey-kicker">THE FUNDING PICTURE · FY2026</p><h3>Many streams, one budget</h3></div><span>02 / FLOW</span></div>
+      <p class="sankey-guidance">Hover, focus, or select a node for details. Press Escape to close. This is an aggregate accounting illustration.</p>
+      <div class="sankey-controls" role="group" aria-label="Choose a narrative step">${['Sources','Pool','Destinations','The gap'].map((name,i)=>`<button type="button" data-flow-step="${i}" aria-pressed="${i===0}"><span>0${i+1}</span> ${name}</button>`).join('')}</div>
+      <p class="sankey-annotation" aria-live="polite"></p><div class="sankey-graphic"></div>
+      <div class="sankey-detail" aria-live="polite"><p>Select a node to explore its amount and share.</p></div>
+      <div class="sankey-tooltip" id="sankey-tooltip" role="tooltip" hidden></div>
+      <details class="sankey-mobile-list"><summary>Explore sources and destinations</summary><div></div></details>
+      <details class="sankey-accounting"><summary>How the accounting bridge balances</summary><div></div></details>
+      <p class="sankey-source">FY2026 September fiscal-year-to-date totals · nominal dollars · <a href="https://fiscaldata.treasury.gov/datasets/monthly-treasury-statement/summary-of-receipts-by-source-and-outlays-by-function-of-the-u-s-government/">U.S. Treasury ↗</a></p>`;
+    const graph=sankeyLib.sankey().nodeId(d=>d.id).nodeWidth(15).nodePadding(14).nodeAlign(sankeyLib.sankeyJustify).nodeSort(null).extent([[235,55],[725,615]])({nodes:model.nodes.map(d=>({...d})),links:model.links.map(d=>({...d}))});
+    const largest=model.positiveSources.reduce((a,b)=>a.value>b.value?a:b);
+    const svg=d3.select(stage.querySelector('.sankey-graphic')).append('svg').attr('viewBox','0 0 960 675').attr('role','group').attr('aria-label','Aggregate funding flows for fiscal year 2026. Select a node for details.');
+    svg.append('text').attr('class','sankey-column-heading').attr('x',30).attr('y',26).text('RECEIPTS');
+    svg.append('text').attr('class','sankey-column-heading').attr('x',480).attr('y',26).attr('text-anchor','middle').text('AGGREGATE POOL');
+    svg.append('text').attr('class','sankey-column-heading').attr('x',745).attr('y',26).text('SPENDING');
+    const link=svg.append('g').attr('class','sankey-links').selectAll('path').data(graph.links).join('path')
+      .attr('class',d=>`sankey-link is-${d.kind}`).attr('d',sankeyLib.sankeyLinkHorizontal()).attr('fill','none').attr('stroke-width',d=>d.width);
+    const nodes=svg.append('g').selectAll('g.sankey-node').data(graph.nodes).join('g').attr('class',d=>`sankey-node is-${d.kind}`).attr('role','button').attr('tabindex',0)
+      .attr('aria-label',d=>`${d.name}, ${money(d.kind==='pool'?model.receipts:d.value)}${d.kind==='pool'?' total receipts':''}`);
+    nodes.append('rect').attr('x',d=>d.x0).attr('y',d=>d.y0).attr('width',d=>d.x1-d.x0).attr('height',d=>Math.max(1,d.y1-d.y0));
+    const labelNodes=graph.nodes.filter(d=>d.kind!=='pool');
+    for(const left of [true,false]) {
+      const items=labelNodes.filter(d=>(d.x0<400)===left).sort((a,b)=>a.y0-b.y0);
+      const yMin=75,yMax=604, spacing=items.length>1?Math.min(52,(yMax-yMin)/(items.length-1)):0;
+      items.forEach((d,i)=>d.labelY=yMin+i*spacing);
     }
-    function stopPlayback() {
-      if (timer !== null) window.clearInterval(timer);
-      timer = null;
-      play.setAttribute('aria-pressed', 'false');
-      play.setAttribute('aria-label', 'Play years');
-      play.querySelector('.play-icon').textContent = '▶';
-      play.querySelector('.play-label').textContent = 'Play';
+    nodes.filter(d=>d.kind!=='pool').append('line').attr('class','sankey-leader')
+      .attr('x1',d=>d.x0<400?d.x0-5:d.x1+5).attr('y1',d=>(d.y0+d.y1)/2)
+      .attr('x2',d=>d.x0<400?215:745).attr('y2',d=>d.labelY-4);
+    nodes.filter(d=>d.kind!=='pool').append('text').attr('class','sankey-node-label')
+      .attr('x',d=>d.x0<400?210:750).attr('y',d=>d.labelY).attr('text-anchor',d=>d.x0<400?'end':'start')
+      .text(d=>d.name);
+    const pool=nodes.filter(d=>d.kind==='pool');
+    pool.append('rect').attr('class','sankey-pool-outline').attr('x',d=>d.x0-5).attr('y',d=>d.y0-5).attr('width',25).attr('height',d=>d.y1-d.y0+10);
+    const detail=stage.querySelector('.sankey-detail'), annotation=stage.querySelector('.sankey-annotation');
+    const tooltip=stage.querySelector('#sankey-tooltip');
+    let step=0, selected=null, hovered=null, tooltipAnchor=null;
+    const isVisible=d=>d.kind==='receipt'||d.kind==='pool'||(d.kind==='spending'&&step>=2)||(!['receipt','pool','spending'].includes(d.kind)&&step===3);
+    function describe(d) {
+      const denominator=d.kind==='receipt'?model.receipts:d.kind==='spending'?model.total:null;
+      let text=d.kind==='pool'?`Pooled receipts: ${money(model.receipts)}. This node represents aggregate accounting; it does not trace any source to a destination.`:`${d.name}: ${money(d.value)}${denominator?` · ${(100*d.value/denominator).toFixed(1)}% of ${d.kind==='receipt'?'net receipts':'net outlays'}`:''}.`;
+      if(d.kind==='gap') text+=' This is the difference between net outlays and receipts, not a direct measure of borrowing.';
+      if(d.kind==='offset') text+=' Negative spending functions reduce net outlays; this is an accounting adjustment, not new financing.';
+      if(d.kind==='adjustment') text+=' Negative receipt components reduce net receipts.';
+      if(d.components?.length>1) text+=` Includes ${d.components.map(c=>`${c.name}: ${money(c.value ?? c.amount)}`).join('; ')}.`;
+      return text;
     }
-    function showTooltip(code, anchor) {
-      const year = Number(select.value);
-      const records = years.get(year);
-      const total = records.get('2.20').amount;
-      const entry = entriesFor(records).find(item => item.code === code);
-      if (!entry || !anchor) return;
-      activeCode = code;
+    function showTooltip(d, anchor) {
+      if (!d || !anchor || !isVisible(d)) return;
+      tooltipAnchor=anchor;
       tooltip.replaceChildren();
-      const kicker = document.createElement('span');
-      kicker.className = 'tooltip-kicker';
-      kicker.textContent = `FEDERAL OUTLAYS  /  FY ${year}`;
-      const heading = document.createElement('strong');
-      heading.textContent = entry.name;
-      const metrics = document.createElement('div');
-      metrics.className = 'tooltip-metrics';
-      const valueMetric = document.createElement('div');
-      const shareMetric = document.createElement('div');
-      valueMetric.innerHTML = '<span>AMOUNT</span><b></b>';
-      shareMetric.innerHTML = '<span>SHARE OF NET OUTLAYS</span><b></b>';
-      valueMetric.querySelector('b').textContent = money(entry.amount);
-      shareMetric.querySelector('b').textContent = percent(entry.amount, total);
-      metrics.append(valueMetric, shareMetric);
-      const caption = document.createElement('p');
-      caption.className = 'tooltip-caption';
-      caption.textContent = entry.amount < 0
-        ? `This offset reduces net outlays by ${money(Math.abs(entry.amount))}. It is included in the net total of ${money(total)}.`
-        : `Included in FY ${year} net outlays of ${money(total)}.`;
-      tooltip.append(kicker, heading, metrics, caption);
-      tooltip.hidden = false;
-      const anchorRect = anchor.getBoundingClientRect();
-      const left = anchorRect.left + anchorRect.width / 2 - tooltip.offsetWidth / 2;
-      tooltip.style.left = `${Math.max(12, Math.min(window.innerWidth - tooltip.offsetWidth - 12, left))}px`;
-      const above = anchorRect.top - tooltip.offsetHeight - 10;
-      const below = anchorRect.bottom + 10;
-      tooltip.style.top = `${above >= 12 ? above : Math.min(below, Math.max(12, window.innerHeight - tooltip.offsetHeight - 12))}px`;
-      stage.querySelectorAll('.flow-row').forEach(row => {
-        if (row.dataset.code === code) row.setAttribute('aria-describedby', 'flow-tooltip');
-        else row.removeAttribute('aria-describedby');
-      });
+      const kicker=document.createElement('span'); kicker.className='sankey-tooltip-kicker'; kicker.textContent='FY2026 · FEDERAL FUNDING';
+      const title=document.createElement('strong'); title.textContent=d.name;
+      const amount=document.createElement('p'); amount.className='sankey-tooltip-amount';
+      const value=d.kind==='pool'?model.receipts:d.value;
+      amount.textContent=money(value);
+      const caption=document.createElement('p'); caption.className='sankey-tooltip-caption'; caption.textContent=describe(d);
+      tooltip.append(kicker,title,amount,caption);
+      tooltip.hidden=false;
+      const bounds=anchor.getBoundingClientRect();
+      const left=bounds.left+bounds.width/2-tooltip.offsetWidth/2;
+      tooltip.style.left=`${Math.max(12,Math.min(window.innerWidth-tooltip.offsetWidth-12,left))}px`;
+      const above=bounds.top-tooltip.offsetHeight-10;
+      tooltip.style.top=`${above>=12?above:Math.min(bounds.bottom+10,Math.max(12,window.innerHeight-tooltip.offsetHeight-12))}px`;
+      nodes.attr('aria-describedby',node=>node.id===d.id?'sankey-tooltip':null);
+      stage.querySelectorAll('.sankey-mobile-list button').forEach(button=>{if(button.dataset.node===d.id) button.setAttribute('aria-describedby','sankey-tooltip'); else button.removeAttribute('aria-describedby');});
     }
     function hideTooltip() {
-      activeCode = null;
-      tooltip.hidden = true;
-      stage.querySelectorAll('.flow-row').forEach(row => row.removeAttribute('aria-describedby'));
+      tooltip.hidden=true; tooltipAnchor=null;
+      nodes.attr('aria-describedby',null);
+      stage.querySelectorAll('.sankey-mobile-list button').forEach(button=>button.removeAttribute('aria-describedby'));
     }
-    function renderGroup(container, entries, total, year, largestCode) {
-      const buttons = d3.select(container).selectAll('button.flow-row')
-        .data(entries, d => d.code)
-        .join(enter => {
-          const button = enter.append('button').attr('type', 'button').attr('class', 'flow-row');
-          button.html('<span class="flow-name"></span><span class="flow-track"><span class="flow-zero"></span><span class="flow-bar"></span></span><span class="flow-value"></span><span class="flow-share"></span>');
-          return button;
-        });
-      buttons.order();
-      buttons
-        .attr('data-code', d => d.code)
-        .classed('is-offset', d => d.amount < 0)
-        .classed('is-highlighted', d => d.code === selected)
-        .attr('aria-pressed', d => String(selected === d.code))
-        .attr('aria-label', d => `${d.amount < 0 ? 'Offset' : 'Spending function'}: ${d.name}, ${money(d.amount)}, ${percent(d.amount, total)} of FY ${year} net outlays.${d.code === largestCode ? ' Largest spending function.' : ''}${d.amount < 0 ? ` Reduces net outlays by ${money(Math.abs(d.amount))}.` : ''}`)
-        .on('mouseenter focus', (event, d) => { if (!selected) showTooltip(d.code, event.currentTarget); })
-        .on('mouseleave blur', () => { if (!selected) hideTooltip(); })
-        .on('click', (event, d) => {
-          selected = selected === d.code ? null : d.code;
-          update();
-          if (selected) showTooltip(d.code, event.currentTarget);
-          else hideTooltip();
-        });
-      buttons.select('.flow-name').each(function applyName(d) {
-        const name = d3.select(this);
-        name.text(d.short);
-        if (d.code === largestCode) name.append('em').text('Largest');
-      });
-      buttons.select('.flow-zero').style('left', `${scale(0)}%`);
-      buttons.select('.flow-bar')
-        .style('left', d => `${Math.min(scale(0), scale(d.amount))}%`)
-        .style('width', d => `${Math.abs(scale(d.amount) - scale(0))}%`);
-      buttons.select('.flow-value').text(d => money(d.amount));
-      buttons.select('.flow-share').text(d => percent(d.amount, total));
-      const empty = container.querySelector('.flow-empty');
-      if (!entries.length) {
-        if (!empty) {
-          const note = document.createElement('p');
-          note.className = 'flow-empty';
-          note.textContent = 'No function reduced net outlays in this year.';
-          container.append(note);
-        }
-      } else if (empty) empty.remove();
+    function paint() {
+      const active=selected||hovered;
+      nodes.classed('is-hidden',d=>!isVisible(d)).classed('is-muted',d=>Boolean(active)&&d.id!==active&&d.kind!=='pool').classed('is-active',d=>d.id===active)
+        .classed('is-narrative',d=>!active&&((step===0&&d.id===largest.id)||(step===1&&d.kind==='pool')))
+        .attr('tabindex',d=>isVisible(d)?0:-1).attr('aria-hidden',d=>isVisible(d)?null:'true').attr('aria-pressed',d=>String(d.id===selected));
+      link.classed('is-hidden',d=>!isVisible(d.source)||!isVisible(d.target)).classed('is-muted',d=>Boolean(active)&&d.source.id!==active&&d.target.id!==active);
+      link.classed('is-narrative',d=>!active&&step===0&&d.source.id===largest.id);
+      stage.querySelectorAll('.sankey-mobile-list button').forEach(button=>{const node=graph.nodes.find(d=>d.id===button.dataset.node);button.hidden=!isVisible(node);button.setAttribute('aria-pressed',String(selected===node.id));});
+      stage.querySelectorAll('[data-flow-step]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.flowStep)===step)));
+      section.querySelectorAll('.sankey-step').forEach((el,i)=>el.classList.toggle('is-current',i===step));
+      const prediction=getPredictions();
+      const a=[`${largest.name} is the largest source: ${money(largest.value)}, ${(100*largest.value/model.receipts).toFixed(1)}% of receipts.`, `Net receipts: ${money(model.receipts)}. The pooled view shows aggregate amounts.`, `Net outlays: ${money(model.total)}. These bands show positive functions; offsets appear in the next step.${prediction?.choice ? ' Compare this with the function you selected earlier.' : ''}`, `Net outlays exceed receipts by ${money(model.gap)}. Spending offsets are accounting adjustments, not funding.`];
+      annotation.textContent=a[step];
+      detail.textContent=active?describe(graph.nodes.find(d=>d.id===active)):STEPS[step];
     }
-    function update() {
-      const year = Number(select.value);
-      const records = years.get(year);
-      const total = records.get('2.20').amount;
-      const entries = entriesFor(records);
-      const spending = entries.filter(item => item.amount >= 0).sort((a, b) => b.amount - a.amount);
-      const offsets = entries.filter(item => item.amount < 0).sort((a, b) => a.amount - b.amount);
-      const gross = spending.reduce((sum, item) => sum + item.amount, 0);
-      const offsetTotal = offsets.reduce((sum, item) => sum + item.amount, 0);
-      yearValue.value = `FY ${year}`;
-      yearValue.textContent = `FY ${year}`;
-      select.setAttribute('aria-valuetext', `Fiscal year ${year}`);
-      equation.textContent = `Gross outlays ${money(gross)} − offsets ${money(Math.abs(offsetTotal))} = net outlays ${money(total)}.`;
-      renderGroup(spendingRows, spending, total, year, spending[0]?.code ?? null);
-      renderGroup(offsetRows, offsets, total, year, null);
+    function choose(d,anchor) { selected=selected===d.id?null:d.id; paint(); if(selected) showTooltip(d,anchor); else hideTooltip(); }
+    nodes.on('mouseenter focus',(event,d)=>{hovered=d.id;paint();if(!selected) showTooltip(d,event.currentTarget.querySelector('rect'));}).on('mouseleave blur',()=>{hovered=null;paint();if(!selected) hideTooltip();})
+      .on('click',(event,d)=>choose(d,event.currentTarget.querySelector('rect'))).on('keydown',(event,d)=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();choose(d,event.currentTarget.querySelector('rect'));} if(event.key==='Escape'){selected=null;hovered=null;hideTooltip();paint();}});
+    const mobile=stage.querySelector('.sankey-mobile-list div');
+    for(const node of graph.nodes.filter(d=>d.kind!=='pool')) {
+      const button=document.createElement('button'); button.type='button'; button.dataset.node=node.id;
+      button.textContent=`${node.name} · ${money(node.value)}`;
+      button.addEventListener('focus',()=>{hovered=node.id;paint();if(!selected) showTooltip(node,button);});
+      button.addEventListener('blur',()=>{hovered=null;paint();if(!selected) hideTooltip();});
+      button.addEventListener('click',()=>choose(node,button)); mobile.append(button);
     }
-    function updateYear() {
-      update();
-      if (!activeCode) return;
-      const anchor = [...stage.querySelectorAll('.flow-row')].find(row => row.dataset.code === activeCode);
-      if (anchor) showTooltip(activeCode, anchor);
-      else hideTooltip();
+    const accounting=stage.querySelector('.sankey-accounting div');
+    const p=document.createElement('p');
+    p.textContent=`Net receipts ${money(model.receipts)} ${model.gap>=0?'+ funding gap':'− surplus'} ${money(Math.abs(model.gap))} = net outlays ${money(model.total)}. Positive spending functions total ${money(model.total+model.offset)}; spending offsets of ${money(model.offset)} reduce that to net outlays. Offsets enter the graphical bridge only to balance positive-width bands; they are not cash or new financing.`;
+    accounting.append(p);
+    if(model.negativeReceipts.length) {const q=document.createElement('p'); q.textContent=`Negative receipt components also reduce net receipts: ${model.negativeReceipts.map(c=>`${c.name} ${money(c.value)}`).join('; ')}.`;accounting.append(q);}
+    const steps=[...section.querySelectorAll('.sankey-step')];
+    function setStep(n) { if(n===step)return; step=n;selected=null;hovered=null;hideTooltip();paint(); }
+    stage.querySelector('.sankey-controls').addEventListener('click',event=>{const button=event.target.closest('[data-flow-step]');if(button)setStep(Number(button.dataset.flowStep));});
+    stage.addEventListener('keydown',event=>{if(event.key==='Escape'){selected=null;hovered=null;hideTooltip();paint();}});
+    window.addEventListener('resize',()=>{const active=selected||hovered;if(active&&tooltipAnchor)showTooltip(graph.nodes.find(d=>d.id===active),tooltipAnchor);});
+    window.addEventListener('scroll',()=>{const active=selected||hovered;if(active&&tooltipAnchor)showTooltip(graph.nodes.find(d=>d.id===active),tooltipAnchor);},{passive:true});
+    document.addEventListener('pointerdown',event=>{if(selected&&!event.target.closest('.sankey-node, .sankey-mobile-list button')){selected=null;hovered=null;hideTooltip();paint();}});
+    if('IntersectionObserver' in window){
+      const observer=new IntersectionObserver(entries=>{const visible=entries.filter(e=>e.isIntersecting).sort((a,b)=>b.intersectionRatio-a.intersectionRatio);if(visible.length)setStep(Number(visible[0].target.dataset.step));},{rootMargin:'-25% 0px -55% 0px',threshold:[0,.15,.4]});
+      steps.forEach(el=>observer.observe(el));
     }
-    select.addEventListener('pointerdown', stopPlayback);
-    select.addEventListener('input', () => { stopPlayback(); updateYear(); });
-    reset.addEventListener('click', () => { stopPlayback(); select.value = select.max; updateYear(); });
-    play.addEventListener('click', () => {
-      if (timer !== null) { stopPlayback(); return; }
-      if (Number(select.value) >= Number(select.max)) { select.value = select.min; updateYear(); }
-      play.setAttribute('aria-pressed', 'true');
-      play.setAttribute('aria-label', 'Pause years');
-      play.querySelector('.play-icon').textContent = '❚❚';
-      play.querySelector('.play-label').textContent = 'Pause';
-      timer = window.setInterval(() => {
-        select.value = String(Number(select.value) + 1);
-        updateYear();
-        if (Number(select.value) >= Number(select.max)) stopPlayback();
-      }, 1200);
-    });
-    document.addEventListener('visibilitychange', () => { if (document.hidden) stopPlayback(); });
-    stage.addEventListener('keydown', event => { if (event.key === 'Escape') { selected = null; hideTooltip(); update(); } });
-    const reposition = () => {
-      if (!activeCode) return;
-      const anchor = [...stage.querySelectorAll('.flow-row')].find(row => row.dataset.code === activeCode);
-      if (anchor) showTooltip(activeCode, anchor);
-    };
-    window.addEventListener('resize', reposition);
-    window.addEventListener('scroll', reposition, { passive: true });
-    document.addEventListener('pointerdown', event => {
-      if (selected && !stage.contains(event.target)) { selected = null; hideTooltip(); update(); }
-    });
-    update();
-  } catch (error) {
-    console.error('Spending chart:', error);
-    stage.innerHTML = '<p class="flow-message" role="alert">The spending chart could not be loaded. Check your connection and serve this site through a local web server, then try again.</p>';
+    paint();
+  } catch(error) {
+    console.error('Funding flow:',error);
+    stage.innerHTML='<p role="alert">The funding flow could not be loaded or reconciled. Check your connection and reload the page.</p>';
   }
 }

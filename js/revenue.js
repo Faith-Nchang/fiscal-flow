@@ -53,6 +53,7 @@ export async function initRevenue() {
     stage.innerHTML = `<div class="revenue-header"><div><p class="revenue-kicker">THE REVENUE PICTURE</p><h3>Where revenue begins</h3></div></div>
       <div class="revenue-year"><div class="revenue-year-heading"><label for="revenue-year">FISCAL YEAR</label><output id="revenue-year-value" for="revenue-year">FY 2026</output></div><div class="revenue-timeline"><button class="revenue-play" type="button" aria-label="Play years" aria-pressed="false"><span class="play-icon" aria-hidden="true">▶</span><span class="play-label">Play</span></button><div class="revenue-slider"><input id="revenue-year" type="range" min="2016" max="2026" step="1" value="2026" aria-valuetext="Fiscal year 2026"><div class="revenue-year-ends" aria-hidden="true"><span>2016</span><span>2026</span></div></div><button class="revenue-reset" type="button" aria-label="Reset to latest available fiscal year, 2026">Latest <span aria-hidden="true">↺</span></button></div></div>
       <p class="revenue-intro">Hover, focus, or select a source for details. Press Escape to close.</p>
+      <p class="revenue-insight"></p>
       <div class="revenue-axis" aria-hidden="true"><span class="revenue-scale-label"></span><span>SHARE OF TOTAL</span></div>
       <div class="revenue-chart" aria-label="Revenue categories"></div>
       <div class="revenue-tooltip" id="revenue-tooltip" role="tooltip" hidden></div>
@@ -139,6 +140,8 @@ export async function initRevenue() {
       yearValue.textContent = `FY ${year}`;
       select.setAttribute('aria-valuetext', `Fiscal year ${year}`);
       const entries = CATEGORIES.map(category => ({ ...category, amount: categoryAmount(values, category) }));
+      const largest = entries.reduce((best, item) => item.amount > best.amount ? item : best);
+      stage.querySelector('.revenue-insight').textContent = `Largest source in FY${year}: ${largest.name}, ${percent(largest.amount, total)} of receipts.`;
       const visible = entries;
       const buttons = d3.select(chart).selectAll('button.revenue-row')
         .data(visible, d => d.code)

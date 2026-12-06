@@ -1,3 +1,5 @@
+import { largestDeficit, changeInShare } from './narrative-insights.js';
+
 // Annual history uses September FYTD totals only. Shares use net outlays as the denominator.
 const SHARES = [
   { code: '2.14', name: 'Social Security', color: '#1c2d29' },
@@ -71,12 +73,13 @@ export async function initHistory() {
     const series = prepareData(await d3.csv('data/MTS_fiscal_data.csv'));
     const first = series[0];
     const last = series.at(-1);
-    const widest = series.reduce((best, item) => item.deficit > best.deficit ? item : best);
+    const widest = largestDeficit(series);
     const leader = item => SHARES.reduce((best, fn) => item.shares[fn.code] > item.shares[best.code] ? fn : best);
     const openingLeader = leader(first);
     const closingLeader = leader(last);
     const interest = SHARES.find(item => item.highlight);
-    const interestChange = last.shares[interest.code] - first.shares[interest.code];
+    const interestTrend = changeInShare(first, last, interest.code);
+    const interestChange = interestTrend.difference;
     const gapCaption = `Receipts went from ${money(first.receipts)} in FY2016 to ${money(last.receipts)} in FY2026. Net outlays went from ${money(first.outlays)} to ${money(last.outlays)}. The deficit went from ${money(first.deficit)} to ${money(last.deficit)}. The widest gap in these years is FY${widest.year}, ${money(widest.deficit)}. Spending per $100 collected was ${perHundred(first.per100)} in FY2016, ${perHundred(widest.per100)} in FY${widest.year}, and ${perHundred(last.per100)} in FY2026.`;
     const shareCaption = `The net interest share of net outlays went from ${percent(first.shares[interest.code])} in FY2016 to ${percent(last.shares[interest.code])} in FY2026, a change of ${signedPoints(interestChange)}. ${openingLeader.code === closingLeader.code ? `${openingLeader.name} was the largest of these six functions in both years.` : `${openingLeader.name} was the largest of these six functions in FY2016, and ${closingLeader.name} was the largest in FY2026.`} Shares use net outlays as the denominator.`;
 
@@ -149,15 +152,22 @@ export async function initHistory() {
     }
     const barWidth = (x(2017) - x(2016)) * 0.56;
     const barX = year => Math.min(innerWidth - barWidth, Math.max(0, x(year) - barWidth / 2));
+    bottom.append('rect').attr('class', 'history-peak-region')
+      .attr('x', barX(widest.year) - 4).attr('y', 0).attr('width', barWidth + 8).attr('height', bottomH);
     const columns = bottom.selectAll('rect.history-column').data(series).join('rect')
       .attr('class', 'history-column')
-      .attr('fill', '#e7a88a')
+      .attr('fill', item => item.year === widest.year ? '#b65b3e' : '#e7a88a')
       .attr('x', item => barX(item.year))
       .attr('width', barWidth)
       .attr('y', item => yGap(item.deficit))
       .attr('height', item => bottomH - yGap(item.deficit));
-    bottom.append('text').attr('class', 'history-widest').attr('fill', '#7a3424').attr('text-anchor', 'middle')
-      .attr('x', x(widest.year)).attr('y', yGap(widest.deficit) - 8).text('Widest gap');
+    const peakX = x(widest.year), peakY = yGap(widest.deficit);
+    const peakLabelX = peakX < innerWidth / 2 ? peakX + 20 : peakX - 20;
+    bottom.append('line').attr('class', 'history-annotation-line')
+      .attr('x1', peakX).attr('y1', peakY + 5).attr('x2', peakLabelX).attr('y2', 13);
+    bottom.append('text').attr('class', 'history-widest').attr('fill', '#7a3424')
+      .attr('text-anchor', peakX < innerWidth / 2 ? 'start' : 'end')
+      .attr('x', peakLabelX).attr('y', 11).text(`FY${widest.year}: ${money(widest.deficit)}`);
     share.append('g').attr('class', 'history-axis y').call(d3.axisLeft(yShare).ticks(4).tickSize(-innerWidth).tickFormat(value => `${value}%`)).call(group => group.select('.domain').remove());
     share.append('g').attr('class', 'history-axis x').attr('transform', `translate(0,${shareH})`).call(d3.axisBottom(x).tickValues(series.map(item => item.year)).tickFormat(d3.format('d')));
     const shareOrder = [...SHARES.filter(item => !item.highlight), ...SHARES.filter(item => item.highlight)];
@@ -165,6 +175,16 @@ export async function initHistory() {
       share.append('path').attr('class', `history-line is-share${fn.highlight ? ' is-highlight' : ''}`).attr('fill', 'none').attr('stroke', fn.color).attr('stroke-width', fn.highlight ? 3 : 2)
         .attr('d', d3.line().x(item => x(item.year)).y(item => yShare(item.shares[fn.code]))(series));
     }
+    // Enclose and connect the net-interest endpoints; the caption carries the
+    // same evidence for screen-reader users and small screens.
+    const interestY0 = yShare(interestTrend.start), interestY1 = yShare(interestTrend.end);
+    share.append('line').attr('class','history-annotation-line')
+      .attr('x1',x(last.year)-6).attr('y1',interestY1).attr('x2',x(last.year)-65).attr('y2',interestY1+25);
+    share.append('text').attr('class','history-interest-note').attr('text-anchor','end')
+      .attr('x',x(last.year)-70).attr('y',interestY1+29)
+      .text(`Interest: ${percent(interestTrend.start)} → ${percent(interestTrend.end)}`);
+    share.selectAll('circle.history-interest-ring').data([{year:first.year,value:interestTrend.start},{year:last.year,value:interestTrend.end}]).join('circle')
+      .attr('class','history-interest-ring').attr('cx',d=>x(d.year)).attr('cy',d=>yShare(d.value)).attr('r',7);
     const dots = share.selectAll('circle.history-dot').data(series.flatMap(item => shareOrder.map(fn => ({ year: item.year, color: fn.color, value: item.shares[fn.code], highlight: !!fn.highlight })))).join('circle')
       .attr('class', 'history-dot')
       .attr('fill', item => item.color)

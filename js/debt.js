@@ -134,9 +134,13 @@ export async function initDebt() {
     groups.append('rect').attr('class', 'debt-bar is-debt').attr('fill', '#1c2d29').attr('x', x1('debt')).attr('width', x1.bandwidth())
       .attr('y', item => y(Math.max(0, item.debtChange))).attr('height', item => Math.abs(y(item.debtChange) - y(0)));
     for (const [item, label] of [[roseMore, 'Rose more'], [roseLess, 'Rose less']]) {
+      const center = x(item.year) + x.bandwidth() / 2;
+      const top = y(Math.max(item.deficit, item.debtChange));
+      chart.append('line').attr('class', 'debt-annotation-line')
+        .attr('x1',center).attr('x2',center).attr('y1',Math.max(12,top - 5)).attr('y2',top + 4);
       chart.append('text').attr('class', 'debt-mark').attr('fill', '#7a3424').attr('text-anchor', 'middle')
-        .attr('x', x(item.year) + x.bandwidth() / 2)
-        .attr('y', Math.max(12, y(Math.max(item.deficit, item.debtChange)) - 8))
+        .attr('x', center)
+        .attr('y', Math.max(10, top - 9))
         .text(label);
     }
     const readout = stage.querySelector('.debt-readout');
