@@ -22,18 +22,6 @@ const SHORT = {
   'Pension Funds - State And Local Governments': 'Public pensions',
   'U.S. Savings Bonds': 'Savings bonds',
 };
-const COLOR = {
-  'Foreign And International': '#1c2d29',
-  'Other Investors': '#355e4c',
-  'Mutual Funds': '#2f6b52',
-  'Depository Institutions': '#4f8a6a',
-  'State And Local Governments': '#6e9a7c',
-  'Insurance Companies': '#8d7a55',
-  'Pension Funds - Private': '#5c6d64',
-  'Pension Funds - State And Local Governments': '#7d9484',
-  'U.S. Savings Bonds': '#b65b3e',
-};
-
 function prepareOwners(rows) {
   const end = '2026-06-30';
   const amounts = new Map();
@@ -89,14 +77,16 @@ export async function initDebt() {
     });
 
     const hubR = 40;
-    const radius = d3.scaleSqrt().domain([0, d3.max(ownership.groups, group => group.amount)]).range([15, 38]);
+    const maxAmount = d3.max(ownership.groups, group => group.amount);
+    const radius = d3.scaleSqrt().domain([0, maxAmount]).range([0, 58]);
+    const color = d3.scaleSequentialSqrt(d3.interpolateRgb('#b7d4c4', '#1c2d29')).domain([0, maxAmount]);
     let orbit = 132;
     let placed = [];
     for (let attempt = 0; attempt < 6; attempt += 1) {
       placed = ownership.groups.map((group, index) => {
         const angle = -Math.PI / 2 + (index * 2 * Math.PI) / ownership.groups.length;
         const r = radius(group.amount);
-        return { ...group, angle, r, x: Math.cos(angle) * orbit, y: Math.sin(angle) * orbit, color: COLOR[group.owner] };
+        return { ...group, angle, r, x: Math.cos(angle) * orbit, y: Math.sin(angle) * orbit, color: color(group.amount) };
       });
       const crowded = placed.some((group, index) => {
         const next = placed[(index + 1) % placed.length];
@@ -185,7 +175,7 @@ export async function initDebt() {
       .append('tspan').attr('x', 0).attr('y', -4).text('Privately held');
     world.select('.debt-hub-label').append('tspan').attr('x', 0).attr('dy', 18).text(money(ownership.total));
     const nodes = world.selectAll('g.debt-node').data(placed).join('g').attr('class', 'debt-node').attr('transform', group => `translate(${group.x},${group.y})`);
-    nodes.append('circle').attr('r', group => group.r).attr('fill', group => group.color);
+    nodes.append('circle').attr('r', group => group.r).attr('fill', group => group.color).attr('stroke', '#1c2d29').attr('stroke-width', 1);
     nodes.append('text').attr('class', 'debt-node-label').attr('fill', '#1c2d29').attr('text-anchor', group => group.x > 40 ? 'start' : group.x < -40 ? 'end' : 'middle')
       .attr('x', group => Math.cos(group.angle) * (group.r + 12))
       .attr('y', group => Math.sin(group.angle) * (group.r + 12))

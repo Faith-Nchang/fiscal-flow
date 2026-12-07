@@ -85,12 +85,13 @@ export async function initExplorer() {
       const g=svg.append('g').attr('transform',`translate(${margin.left},${margin.top})`);
       const values=view.points.flatMap(p=>p.values), low=Math.min(0,...values), high=Math.max(0,...values);
       const y=d3.scaleLinear().domain(low===high ? [-1,1] : [low,high]).nice().range([h,0]);
-      const x=d3.scaleLinear().domain(state.from === state.to ? [state.from-1,state.to+1] : [state.from,state.to]).range([0,w]);
+      const barWidth=state.mode === 'deficit' ? Math.min(35, w / Math.max(1, view.points.length) * 0.65) : 0;
+      const xInset=barWidth ? barWidth / 2 + 10 : 0;
+      const x=d3.scaleLinear().domain(state.from === state.to ? [state.from-1,state.to+1] : [state.from,state.to]).range([xInset, w - xInset]);
       const axisFormat = v => view.unit === 'share' ? `${Number(v.toFixed(1))}%` : displayValue(v,'money');
       g.append('g').attr('class','explorer-axis').call(d3.axisLeft(y).ticks(5).tickSize(-w).tickFormat(axisFormat)).call(group=>group.select('.domain').remove());
       g.append('g').attr('class','explorer-axis explorer-x-axis').attr('transform',`translate(0,${h})`).call(d3.axisBottom(x).tickValues(view.years.map(r=>r.year)).tickFormat(d3.format('d')).tickSizeOuter(0));
       if (state.mode === 'deficit') {
-        const barWidth=Math.min(35,w/Math.max(1,view.points.length)*.65);
         g.append('line').attr('class','explorer-zero').attr('x2',w).attr('y1',y(0)).attr('y2',y(0));
         const bars=g.selectAll('.explorer-bar').data(view.points).join('rect').attr('class',d=>`explorer-bar ${d.values[0]<0?'is-deficit':'is-surplus'} ${d.year===state.selected?'is-selected':''}`).attr('x',d=>x(d.year)-barWidth/2).attr('width',barWidth).attr('y',d=>Math.min(y(0),y(d.values[0]))).attr('height',d=>Math.max(2,Math.abs(y(d.values[0])-y(0)))).attr('tabindex',0).attr('role','button').attr('aria-label',d=>`FY${d.year}, ${d.values[0]<0?'deficit':d.values[0]>0?'surplus':'balanced'} ${displayValue(Math.abs(d.values[0]),'money')}. Select for details.`).attr('aria-pressed',d=>String(d.year===state.selected));
         function choose(event, point) {
