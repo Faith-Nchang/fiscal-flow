@@ -5,6 +5,7 @@ import { initDeficit } from './deficit.js';
 import { initDebt } from './debt.js';
 import { initHistory } from './history.js';
 import { initBudgetSimulator } from './budget-simulator.js';
+import { initExplorer } from './explorer.js';
 
 initRevenue();
 initPrediction();
@@ -13,6 +14,7 @@ initDeficit();
 initDebt();
 initHistory();
 initBudgetSimulator();
+initExplorer();
 
 // Reveal editorial content as it enters view; content remains visible without JS.
 const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
