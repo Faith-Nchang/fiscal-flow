@@ -12,23 +12,55 @@ From the repository root, run `python -m http.server 8000`, then open `http://lo
 
 ## Structure
 
-- `index.html`: narrative content, landmarks, and visualization containers.
-- `css/style.css`, `css/budget.css`, and `css/explorer.css`: shared design tokens and chapter styles, responsive layouts, and reduced-motion styles.
-- `js/script.js` and `js/revenue.js`: frontend entry point and the revenue chart module.
-- `js/flow.js` and `js/sankey-data.js`: FY2026 guided funding flow and its validated accounting bridge. `js/spending-bars.js` preserves the earlier spending-function chart for possible reuse.
-- `js/deficit.js`: FY2026 deficit story, including a per-$100 unit view, national totals, and the prediction callback.
-- `js/debt.js`: privately held Treasury ownership on June 30, 2026. Scrolling the chapter moves from the full set of groups to a closer view of each one.
-- `js/history.js`: fiscal years 2016–2026 on one chart. Money earned and money spent are labeled on the lines. Scrolling moves from the baseline, to the spending climb (shaded from the March 2020 pandemic declaration to the May 2023 end of the public health emergency), to the years the deficit widened, to a stack of everything in money spent (with net interest as the top layer), to shaded stretches of the record.
-- `js/prediction.js`, `js/spending-data.js`, and `js/prediction-state.js`: prediction interaction, validated FY2026 spending data, and shared in-memory prediction state. Later chapters can use `getPredictions()` and `onPredictionsChange()` from the state module; state lasts for the page session and is not stored or sent elsewhere.
-- `js/budget-simulator.js`, `js/budget-model.js`, and `js/budget-results.js`: hypothetical budget controls, accounting, and results.
-- `js/explorer.js`, `js/explore-data.js`, and `js/explorer-layout.js`: independent exploration, annual data selection, and chart-label layout.
-- `data/MTS_fiscal_data.csv`: original Treasury Table 9 snapshot.
-- `data/SFD_SchedFedDebtMo_20161201_20261130.csv`: Schedules of Federal Debt. The ownership chapter uses the June 30, 2026 principal held by the public, in millions of dollars in the source.
-- `data/TB_OFS2EstimatedOwnershipUSTreasurySecurities_20220101_20261231.csv`: Treasury Bulletin estimated ownership. The chart uses the June 30, 2026 privately held groups. The file is in billions; the chart shows trillions.
-- `scripts/validate-data.js` and `scripts/EDA.js`: validation and exploratory analysis; run with Node.
-- `scripts/test-sankey.mjs`, `test-gap.mjs`, `test-narrative.mjs`, `test-budget.mjs`, and `test-explorer.mjs`: automated accounting and data checks. Run each with Node, for example `node scripts/test-sankey.mjs`.
-- `docs/FISCALFLOW_SPEC.md`, `docs/DATA_VALIDATION.md`, and `docs/EDA.md`: project plan, data checks, and exploratory findings.
-- `docs/NARRATIVE_DESIGN.md`: communication intent, annotation choices, and remaining narrative limitations.
+```text
+fiscal-flow/
+├── index.html              # Story content and visualization containers
+├── css/
+│   ├── style.css           # Shared design, chapters, and responsive styles
+│   ├── budget.css          # Budget simulator styles
+│   └── explorer.css        # Data explorer styles
+├── js/
+│   ├── script.js           # Initializes chapters and scroll reveals
+│   ├── revenue.js          # Revenue sources and year selection
+│   ├── prediction.js       # Spending prediction and reveal
+│   ├── prediction-state.js # In-memory predictions shared with later chapters
+│   ├── spending-data.js    # Spending data preparation and validation
+│   ├── spending-bars.js    # Earlier spending chart retained for reuse
+│   ├── flow.js             # Guided Sankey visualization
+│   ├── sankey-data.js      # Funding bridge and accounting adjustments
+│   ├── deficit.js          # FY2026 deficit and per-$100 story
+│   ├── deficit-history.js  # Historical deficit calculations
+│   ├── debt.js             # Treasury security ownership visualization
+│   ├── history.js          # Revenue and spending over time
+│   ├── narrative-insights.js # Data-derived narrative annotations
+│   ├── budget-simulator.js # Budget controls and results display
+│   ├── budget-model.js     # Budget accounting and scenario calculations
+│   ├── budget-results.js   # Simulator result descriptions
+│   ├── explorer.js         # Independent data exploration interface
+│   ├── explore-data.js     # Explorer data preparation and selections
+│   └── explorer-layout.js  # Explorer chart-label positioning
+├── data/
+│   ├── MTS_fiscal_data.csv # Treasury receipts and net outlays snapshot
+│   ├── SFD_SchedFedDebtMo_20161201_20261130.csv # Federal debt snapshot
+│   └── TB_OFS2EstimatedOwnershipUSTreasurySecurities_20220101_20261231.csv
+│                           # Treasury securities ownership snapshot
+├── scripts/
+│   ├── validate-data.js    # Dataset structure and reconciliation checks
+│   ├── EDA.js              # Exploratory data analysis
+│   ├── test-sankey.mjs     # Funding bridge checks
+│   ├── test-gap.mjs        # Deficit calculation checks
+│   ├── test-narrative.mjs  # Narrative annotation checks
+│   ├── test-budget.mjs     # Simulator accounting and scenario checks
+│   └── test-explorer.mjs   # Explorer data and layout checks
+├── docs/
+│   ├── FISCALFLOW_SPEC.md  # Project goals and requirements
+│   ├── DATA_VALIDATION.md  # Data coverage and validation notes
+│   ├── EDA.md              # Exploratory findings
+│   └── NARRATIVE_DESIGN.md # Story and visualization design choices
+└── README.md               # Project overview and running instructions
+```
+
+Run the validation and test scripts with Node, for example `node scripts/validate-data.js` or `node scripts/test-sankey.mjs`.
 
 ## Data and methodology
 
