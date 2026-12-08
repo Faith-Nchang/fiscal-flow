@@ -33,10 +33,11 @@ export async function initDeficit() {
     const d3 = await import('https://cdn.jsdelivr.net/npm/d3@7.9.0/+esm');
     const data = prepareGap(await d3.csv('data/MTS_fiscal_data.csv'));
     stage.innerHTML = `<div class="gap-stage-head"><span>THE GAP · FY2026</span><span class="gap-progress"></span></div>
-      <div class="gap-stage-body"><p class="gap-stage-label"></p><div class="gap-prediction"></div><div class="gap-graphic"></div><p class="gap-annotation"></p><div class="gap-climax"></div></div>
+      <div class="gap-mobile-story"></div><div class="gap-stage-body"><p class="gap-stage-label"></p><div class="gap-prediction"></div><div class="gap-graphic"></div><p class="gap-annotation"></p><div class="gap-climax"></div></div>
       <div class="gap-controls" aria-label="Deficit story controls"><button type="button" data-gap-prev>← Previous</button><span aria-live="polite" class="gap-position"></span><button type="button" data-gap-next>Next →</button></div>
       <p class="deficit-source">FY2026 September fiscal-year-to-date totals · nominal dollars · <a href="https://fiscaldata.treasury.gov/datasets/monthly-treasury-statement/summary-of-receipts-by-source-and-outlays-by-function-of-the-u-s-government/">U.S. Treasury ↗</a></p>`;
     const steps = [...section.querySelectorAll('.gap-step')];
+    section.classList.add('gap-enhanced');
     const graphic = d3.select(stage.querySelector('.gap-graphic'));
     const svg = graphic.append('svg').attr('viewBox', '0 0 600 340').attr('aria-hidden', 'true');
     const unitLayer = svg.append('g');
@@ -76,6 +77,7 @@ export async function initDeficit() {
       const effective = active;
       steps[0].hidden = guess === null;
       steps.forEach((el, i) => el.classList.toggle('is-current', i === effective));
+      stage.querySelector('.gap-mobile-story').replaceChildren(...[...steps[effective].children].map(child => child.cloneNode(true)));
       stage.querySelector('.gap-progress').textContent = `0${effective + 1} / 05`;
       stage.querySelector('.gap-position').textContent = `Scene ${effective + 1} of 5`;
       stage.querySelector('[data-gap-prev]').disabled = effective <= (guess === null ? 1 : 0);
@@ -113,7 +115,7 @@ export async function initDeficit() {
     stage.querySelector('[data-gap-next]').addEventListener('click', () => setStep(active + 1, true));
     if ('IntersectionObserver' in window) {
       const observer = new IntersectionObserver(entries => {
-        if (manual) return;
+        if (manual || window.matchMedia('(max-width: 900px)').matches) return;
         const visible = entries.filter(entry => entry.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
         if (visible) setStep(steps.indexOf(visible.target));
       }, { rootMargin: '-35% 0px -45% 0px', threshold: 0 });

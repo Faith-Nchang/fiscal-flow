@@ -112,4 +112,4 @@ https://zcliu.github.io/teaching/CMSC471/assignments/A3.html
 Scope 30, dataset 20, visual encoding 45, interaction 35, polish 25, code quality 25; creativity bonus up to 18. Original implementation and real data required.
 
 ## Status
-Topic selection and initial dataset validation completed. Historical EDA, final storyboard, wireframes, implementation, testing and deployment pending. Do not mark incomplete work complete.
+The guided story, budget simulator, and data explorer are implemented. Data validation, exploratory analysis, and automated calculation checks are available in `scripts/`. The README documents how to run the site. Verify the final deployment and its interactions on GitHub Pages before submission; the separate submission PDF is still to be prepared.

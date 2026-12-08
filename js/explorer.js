@@ -1,4 +1,5 @@
 import { prepareExplorer, getExplorerView, displayValue } from './explore-data.js';
+import { positionExplorerLabels, wrapExplorerLabel } from './explorer-layout.js';
 
 const SOURCE = 'https://fiscaldata.treasury.gov/datasets/monthly-treasury-statement/summary-of-receipts-by-source-and-outlays-by-function-of-the-u-s-government/';
 const exact = n => `${n < 0 ? '−' : ''}$${Math.abs(n).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2})}`;
@@ -106,16 +107,16 @@ export async function initExplorer() {
           .on('pointerleave blur',()=>{if(pinnedYear===null) hideTooltip(); else {const bar=root.querySelector(`.explorer-bar[data-year="${pinnedYear}"]`); if(bar) showTooltip(pinnedYear,bar); else hideTooltip();}});
       } else {
         const colors=['#245f4b','#a54d35'];
+        const last=view.points.at(-1);
+        const labelLayout=positionExplorerLabels(view.names.map((name,index)=>({index,lines:wrapExplorerLabel(name),pointY:y(last.values[index])})),h);
         view.names.forEach((name,i)=>{
           if(view.points.length>1) g.append('path').datum(view.points).attr('class','explorer-line').attr('stroke',colors[i]).attr('d',d3.line().x(p=>x(p.year)).y(p=>y(p.values[i])));
           g.selectAll(`.explorer-point-${i}`).data(view.points).join('circle').attr('class',`explorer-point explorer-point-${i}`).attr('fill',colors[i]).attr('cx',p=>x(p.year)).attr('cy',p=>y(p.values[i])).attr('r',view.points.length===1?6:3.5);
-          const last=view.points.at(-1), realY=y(last.values[i]);
-          const labelY=view.names.length===2 && Math.abs(y(last.values[0])-y(last.values[1]))<65 ? Math.max(12,Math.min(h-55,realY+(i===0?-35:35))) : Math.max(12,Math.min(h-55,realY));
-          const labelX=view.points.length===1 ? x(last.year)+18 : w+12;
+          const realY=y(last.values[i]), layout=labelLayout[i], labelY=layout.top+12;
+          const labelX=w+12;
           g.append('line').attr('class','explorer-label-leader').attr('stroke',colors[i]).attr('x1',x(last.year)+4).attr('x2',labelX-4).attr('y1',realY).attr('y2',labelY);
           const text=g.append('text').attr('class','explorer-direct-label').attr('fill',colors[i]).attr('x',labelX).attr('y',labelY-3);
-          const lines=[]; for(const word of name.split(' ')) { if(!lines.length || `${lines.at(-1)} ${word}`.length>22) lines.push(word); else lines[lines.length-1]+=` ${word}`; }
-          lines.forEach((line,index)=>text.append('tspan').attr('x',labelX).attr('dy',index?13:0).text(line)); text.append('tspan').attr('x',labelX).attr('dy',14).text(displayValue(last.values[i],view.unit));
+          layout.lines.forEach((line,index)=>text.append('tspan').attr('x',labelX).attr('dy',index?13:0).text(line)); text.append('tspan').attr('x',labelX).attr('dy',14).text(displayValue(last.values[i],view.unit));
           if(state.mode==='revenue' && view.points.length>1) {const first=view.points[0];g.append('text').attr('class','explorer-start-label').attr('x',x(first.year)+6).attr('y',Math.max(14,y(first.values[0])-10)).text(`FY${first.year} ${displayValue(first.values[0],view.unit)}`);}
         });
       }

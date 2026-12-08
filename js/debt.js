@@ -133,7 +133,7 @@ export async function initDebt() {
       <div class="debt-plot"></div>
       <div class="debt-controls" aria-label="Ownership story controls"><button type="button" data-debt-prev>← Previous</button><span class="debt-position" aria-live="polite"></span><button type="button" data-debt-next>Next →</button></div>
       <table class="sr-only"><caption>Estimated ownership of privately held Treasury securities, June 30, 2026. Amounts are shown in trillions of nominal dollars. Shares are of privately held securities, not of all debt held by the public.</caption><thead><tr><th scope="col">Group</th><th scope="col">Estimated holding</th><th scope="col">Share of privately held</th></tr></thead><tbody></tbody></table>
-      <p class="debt-source">June 30, 2026 ownership estimates · nominal dollars · <a href="https://fiscaldata.treasury.gov/datasets/treasury-bulletin/ofs-2-estimated-ownership-of-u-s-treasury-securities">U.S. Treasury ↗</a></p>`;
+      <p class="debt-source">June 30, 2026 · nominal dollars · Sources: <a href="https://fiscaldata.treasury.gov/datasets/treasury-bulletin/ofs-2-estimated-ownership-of-u-s-treasury-securities">Treasury ownership estimates ↗</a> and <a href="data/SFD_SchedFedDebtMo_20161201_20261130.csv">Schedules of Federal Debt snapshot ↗</a>.</p>`;
     const tableBody = stage.querySelector('tbody');
     for (const group of placed) {
       const row = document.createElement('tr');

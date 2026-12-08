@@ -39,7 +39,7 @@ export function buildFundingModel(rows) {
   const offset = -negative.reduce((s,f)=>s+f.amount,0);
   const negativeReceipt = -negativeReceipts.reduce((s,c)=>s+c.value,0);
   const gap = spending.total-spending.receipts;
-  const nodes = [{id:'pool',name:'Pooled federal funding',kind:'pool'}, ...positiveSources.map(g=>({...g,kind:'receipt'})), ...main.map(g=>({...g,kind:'spending'}))];
+  const nodes = [{id:'pool',name:'Accounting bridge',kind:'pool'}, ...positiveSources.map(g=>({...g,kind:'receipt'})), ...main.map(g=>({...g,kind:'spending'}))];
   const links = [...positiveSources.map(g=>({source:g.id,target:'pool',value:g.value,kind:'receipt'})), ...main.map(g=>({source:'pool',target:g.id,value:g.value,kind:'spending'}))];
   function add(id,name,kind,value,incoming,components=[]) {
     if(value <= 0) return;

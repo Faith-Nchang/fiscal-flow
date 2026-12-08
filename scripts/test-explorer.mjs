@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { prepareExplorer, getExplorerView } from '../js/explore-data.js';
+import { positionExplorerLabels, wrapExplorerLabel } from '../js/explorer-layout.js';
 const lines=fs.readFileSync(new URL('../data/MTS_fiscal_data.csv',import.meta.url),'utf8').trim().split(/\r?\n/);
 const parse=line=>[...line.matchAll(/"((?:[^"]|"")*)"(?:,|$)/g)].map(m=>m[1].replaceAll('""','"'));
 const headers=parse(lines.shift()), rows=lines.map(line=>Object.fromEntries(parse(line).map((v,i)=>[headers[i],v])));
@@ -27,4 +28,13 @@ assert.ok(deficit.annotation.value===Math.min(...deficit.points.map(p=>p.values[
 const surplusModel={...model,series:[{year:2020,receipts:150,outlays:100,balance:50},{year:2021,receipts:125,outlays:100,balance:25}]};
 assert.match(getExplorerView(surplusModel,{...base,mode:'deficit',from:2020,to:2021}).note,/no deficit.*smallest surplus/i);
 assert.throws(()=>prepareExplorer([]));
+for (const first of model.spending) for (const second of model.spending) {
+  if(first.code===second.code) continue;
+  for(const positions of [[0,0],[150,150],[310,310],[0,310],[310,0]]) {
+    const labels=positionExplorerLabels([first,second].map((item,index)=>({index,lines:wrapExplorerLabel(item.name),pointY:positions[index]})),310);
+    for(const label of labels) { assert.ok(label.top>=0 && label.top+label.height<=310); assert.equal(label.lines.join(' '), [first,second][label.index].name); }
+    const sorted=[...labels].sort((a,b)=>a.top-b.top);
+    assert.ok(sorted[0].top+sorted[0].height<=sorted[1].top);
+  }
+}
 console.log('PASS: annual selections, comparisons, shares, single years, range preservation and balances');

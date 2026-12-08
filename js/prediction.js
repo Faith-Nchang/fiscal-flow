@@ -55,7 +55,7 @@ export async function initPrediction() {
     }
     function barChart(container, rows, options = {}) {
       let min = Math.min(0, d3.min(rows, d => d.value)), max = Math.max(0, d3.max(rows, d => d.value));
-      if (options.diverging) { const extent = Math.max(Math.abs(min), Math.abs(max)) || 1; min = -extent; max = extent; }
+      if (options.diverging) { const largest = Math.max(Math.abs(min), Math.abs(max)) || 1; const increment = 10 ** (Math.floor(Math.log10(largest)) - 1); const extent = Math.ceil(largest / increment) * increment; min = -extent; max = extent; }
       const scale = d3.scaleLinear().domain(min === max ? [0,1] : [min,max]).range([0,100]);
       const chart = d3.select(container).append('div').attr('class', options.diverging ? 'reveal-bars diverging-chart' : 'reveal-bars');
       const axis = chart.append('div').attr('class', options.diverging ? 'reveal-scale diverging-scale' : 'reveal-scale').attr('aria-hidden','true');

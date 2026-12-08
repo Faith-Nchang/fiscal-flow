@@ -68,6 +68,7 @@
 .sankey-link{transition:stroke-opacity .4s,opacity .4s}@media(prefers-reduced-motion:reduce){.sankey-link{transition:none}}
 .sankey-link.is-narrative{stroke:#245f4b;stroke-opacity:.8}.sankey-node.is-narrative rect:not(.sankey-pool-outline){stroke:#a54d35;stroke-width:4}.sankey-node.is-narrative .sankey-pool-outline{stroke:#a54d35;stroke-width:3}
 .sankey-tooltip{position:fixed;z-index:20;width:min(320px,calc(100vw - 24px));max-height:min(55vh,400px);overflow:auto;padding:18px 20px;background:#1c3028;border:1px solid #72917b;box-shadow:0 12px 28px #14231d40;color:#f5f3eb;font-size:12px;line-height:1.5;pointer-events:none}.sankey-tooltip[hidden]{display:none}.sankey-tooltip-kicker{display:block;color:#b8cdbc;font-size:9px;font-weight:700;letter-spacing:.13em;margin-bottom:8px}.sankey-tooltip strong{display:block;font:400 20px/1.2 var(--serif)}.sankey-tooltip-amount{margin:10px 0 0;font-size:18px;font-weight:700;color:#f5f3eb}.sankey-tooltip-caption{margin:10px 0 0;padding-top:10px;border-top:1px solid #587063;color:#d5e3d6;font-size:11px;line-height:1.5}
+.sankey-bridge-note{font-size:11px;line-height:1.5;color:#41584a;margin:8px 0 12px}
 
 /* Chapter 05: a single stage moves from the human scale to national totals. */
 .gap-story{display:grid;grid-template-columns:minmax(200px,.8fr) minmax(0,2fr);gap:clamp(32px,6vw,90px);align-items:start}
@@ -77,6 +78,19 @@
 @media(max-width:900px){.gap-story{display:flex;flex-direction:column-reverse;gap:30px}.gap-stage{position:relative;top:auto;width:100%;box-sizing:border-box}.gap-stage-body{min-height:300px}.gap-steps{width:100%}.gap-step{min-height:35vh;padding:25px 0 45px}.gap-step p{max-width:520px}}
 @media(max-width:650px){.gap-stage-body{min-height:250px}.gap-climax strong{font-size:2.5rem}.gap-annotation{font-size:12px}.gap-step{min-height:30vh}}
 @media(prefers-reduced-motion:reduce){.gap-step{transition:none}}
+
+/* On compact screens the active story travels with its visualization. */
+.gap-mobile-story,.sankey-mobile-story{display:none}
+@media(max-width:900px){
+  .gap-enhanced .gap-steps,.sankey-enhanced .sankey-steps{display:none}
+  .gap-enhanced .gap-mobile-story,.sankey-enhanced .sankey-mobile-story{display:block}
+  .gap-mobile-story>span,.sankey-mobile-story>span{font:700 10px var(--sans);letter-spacing:.13em}
+  .gap-mobile-story>span{color:#b5c9b8}.sankey-mobile-story>span{color:#617168}
+  .gap-mobile-story h3,.sankey-mobile-story h3{font-size:1.35rem;margin:10px 0 6px}
+  .gap-mobile-story p,.sankey-mobile-story p{font-size:13px;line-height:1.55;margin:0}
+  .gap-mobile-story p{color:#d0dcd1}.sankey-mobile-story p{color:#53645a}
+  .sankey-mobile-story{border-top:1px solid #b6c3b4;padding-top:14px;margin-top:14px}
+}
 
 /* Full spending breakdown: keep labels separate from the diverging marks. */
 .ranking-details{margin-top:22px;border-top:1px solid #a7b6a5}
@@ -341,4 +355,5 @@
 .method-sources{list-style:none;margin:18px 0 8px;padding:0;display:grid;gap:12px}
 .method-sources li{font-size:13px;line-height:1.55;color:#3e5248}
 .method-sources a{color:inherit;text-decoration:underline;overflow-wrap:anywhere}
-.footer-disclaimer{margin:16px 0 0;max-width:42rem;font-size:12px;font-weight:500;letter-spacing:.01em;line-height:1.5;color:#9aaba1}
+.method-copy p a{color:inherit;text-decoration:underline;text-underline-offset:2px}.method-table-wrap{overflow-x:auto;margin:24px 0}.method-sample{width:100%;border-collapse:collapse;font-size:12px;color:#344e3e}.method-sample caption{text-align:left;font-weight:700;line-height:1.5;margin-bottom:10px}.method-sample th,.method-sample td{border-bottom:1px solid #b9c7b7;padding:9px 10px;text-align:left;vertical-align:top}.method-sample thead th{font-size:10px;letter-spacing:.06em;text-transform:uppercase}.method-sample td:last-child{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.method-sample tbody th{font-weight:600}
+.footer-acknowledgment{margin:16px 0 0;max-width:42rem;font-size:12px;font-weight:500;letter-spacing:.01em;line-height:1.5;color:#9aaba1}
